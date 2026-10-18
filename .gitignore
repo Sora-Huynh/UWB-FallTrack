@@ -225,3 +225,6 @@ experiments/
 *.zip
 *.pt
 *.ckpt
+
+# Personal work log (kept local)
+NOTES.md
