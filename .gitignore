@@ -218,3 +218,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project: dataset (CC BY-NC 4.0, ~8.2 GB) and experiment outputs
+data/
+experiments/
+*.zip
+*.pt
+*.ckpt
