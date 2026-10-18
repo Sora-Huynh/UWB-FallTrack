@@ -52,6 +52,10 @@ Scores only the chosen split (`--split val` by default) with low-quality and `ne
 |---|---|---|
 | Energy baseline (organisers) | 0.315 | 0.358 / 0.338 / 0.249 |
 
+## Progress and data findings
+
+See [NOTES.md](NOTES.md) for the work log, data findings (repeated frames, I/Q layout, segment joins) and open questions.
+
 ## Citation
 
 Please cite the dataset papers listed in `data/raw/abc2027_uwb_train_v1/README.md`.
