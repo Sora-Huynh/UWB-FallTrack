@@ -35,7 +35,7 @@ The challenge rules forbid using the original LIARA recordings; ask the organise
 src/uwb_falltrack/   io.py, preprocess.py, windows.py, models/, postprocess.py, submission.py
 scripts/             train.py, predict.py, evaluate.py
 configs/             one YAML per experiment
-notebooks/           exploration and error analysis
+notebooks/           data_preprocessing/ (one notebook per preprocessing step, 05 = summary); later stages get their own folder
 experiments/         checkpoints, logs, reports (not tracked)
 submissions/         submitted CSVs
 ```
