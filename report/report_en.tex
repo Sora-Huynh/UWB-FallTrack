@@ -1,0 +1,245 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usepackage{enumitem}
+\usepackage{authblk}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand\Affilfont{\small}
+\renewcommand\Authsep{, }
+\renewcommand\Authand{, }
+\renewcommand\Authands{, }
+
+\title{UWB-FallTrack: Detecting and Localising Falls\\in Continuous Ultra-Wideband Radar Streams}
+\author[1]{Duy~Huynh~Huu}
+\author[2]{Tai~Nguyen~Thanh}
+\author[2]{Khanh~An~Vuong~Quoc}
+\author[1]{Tuan~Ho~Nguyen~Anh}
+\author[1]{Dai~Le~Xuan (Supervisor)}
+\affil[1]{Faculty of Applied Science, Ho Chi Minh City University of Technology (HCMUT),\protect\\ 268 Ly Thuong Kiet Street, Dien Hong Ward, Ho Chi Minh City, Vietnam}
+\affil[2]{Faculty of Computer Science and Engineering, Ho Chi Minh City University of Technology (HCMUT),\protect\\ 268 Ly Thuong Kiet Street, Dien Hong Ward, Ho Chi Minh City, Vietnam}
+\date{ABC Challenge 2027 --- working draft, \today}
+
+\begin{document}
+\maketitle
+
+% =====================================================================
+\begin{abstract}
+We address the ABC 2027 UWB FallTrack challenge: given a continuous, unsegmented stream recorded by three wall-mounted ultra-wideband (UWB) radars, find every fall and estimate when it starts and when it ends. The data are 18 synthetic streams (8.2~h) built by concatenating recordings of simulated falls and activities of daily living made in the LIARA smart apartment, with 478 annotated falls of about 2~s each. Before modelling, we studied the raw signal and found three properties that shape the preprocessing. First, about 26\% of the frames are exact copies of the previous frame, consistent with radars sampling at roughly 37~Hz on a 50~Hz grid; we replace them by linear interpolation, which raises the frame-level AUC of raw motion energy from 0.79 to 0.94 on validation. Second, removing the static background by frame differencing outperforms an exponential moving average, including the organisers' 3~s setting, on every stream (validation AUC 0.96 versus 0.91--0.92), because the moving average leaves a tail of several seconds after a fall and after every join between recordings. Third, five statistical tests indicate that the 368 values of a frame are the in-phase and quadrature components of 184 range bins, not 368 range bins. These steps form the preprocessing on which the detection model will be built. The reference to beat is the organisers' energy baseline, with a mean event F1 of 0.315 on validation.
+\end{abstract}
+
+% =====================================================================
+\section{Problem description}
+
+Falls are a leading cause of injury among older adults, and a person who cannot get up after a fall needs help quickly. UWB radars can monitor a room without cameras or wearable sensors, so they preserve privacy and do not depend on the person remembering to wear a device.
+
+The challenge asks for \emph{fall detection with temporal localisation} in a continuous recording. A stream is a sequence of radar frames
+\[
+  X \in \mathbb{R}^{R \times T \times B}, \qquad R = 3 \text{ radars},\; B = 368 \text{ values per frame},
+\]
+sampled at $f_s = 50$~Hz, so a 30-minute stream has about $T \approx 88\,000$ frames. The stream mixes activities of daily living (cooking, walking, reading, sleeping, \dots) with falls, and nothing marks where one activity ends and the next begins. The goal is to recover the set of falls
+\[
+  \mathcal{E} = \{(t^{\text{start}}_i,\, t^{\text{end}}_i)\}_{i=1}^{K},
+\]
+where $K$ is not known in advance.
+
+\paragraph{What counts as a fall.} According to the organisers, a fall starts at the onset of the movement and ends when the person is stable on the floor. Time spent lying on the floor afterwards is \emph{not} part of the fall. Annotated falls last 1.9~s on average (median 1.7~s, range 0.5--5.0~s).
+
+\paragraph{Input of the model.} Only the radar signal is available at test time. The model receives $X$ and the frame times, nothing else: no activity labels, no information on where recordings were joined.
+
+\paragraph{Difficulties.}
+\begin{itemize}
+  \item \textbf{Short events in long streams.} Falls cover about 3\% of the frames; the rest is daily activity, so false alarms are easy to produce.
+  \item \textbf{Confusable activities.} Sitting down, lying down to sleep or bending to put on shoes also produce large, fast motion.
+  \item \textbf{Uncertain boundaries.} The radar clocks have one-second resolution, so annotated start and end times are uncertain by $\pm 0.5$ to 1~s, a large fraction of a 2~s event.
+  \item \textbf{Low-quality recordings.} Some falls, mostly from one of the three fall datasets, have a weak radar response and are flagged as low quality or as needing review.
+  \item \textbf{Synthetic joins.} Streams are concatenations of separate recordings with different static backgrounds; each join is a sudden change in the signal that is not a fall.
+  \item \textbf{Unseen people.} Training, validation and test use different subjects.
+\end{itemize}
+
+% =====================================================================
+\section{Model objectives}
+
+The model takes a full stream $X$ and returns a list of predicted falls, each with a start time, an end time and a confidence score. It should:
+
+\begin{enumerate}
+  \item \textbf{Find every fall.} High recall over the evaluable falls of a stream.
+  \item \textbf{Raise few false alarms.} Daily activities, segment joins and the person lying still after a fall must not be reported as falls.
+  \item \textbf{Localise the fall in time.} A detection counts only if its temporal intersection over union (tIoU) with the true interval is high enough. Performance is summarised by the event-level F1 score averaged over tIoU thresholds 0.1, 0.3 and 0.5. Since a fall lasts only about 2~s, reaching tIoU~0.5 requires boundaries accurate to a few tenths of a second.
+  \item \textbf{Give useful confidence scores,} so that predictions can be ranked and a threshold can be chosen on validation.
+  \item \textbf{Generalise to new subjects,} since the test set uses people not seen in training.
+\end{enumerate}
+
+Two organiser baselines give the reference point on validation, with low-quality and flagged falls ignored as on the official test:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}Xcccc}
+  \toprule
+  Baseline & F1 mean & F1@0.1 & F1@0.3 & F1@0.5 \\
+  \midrule
+  Energy threshold after 3~s EMA background removal & 0.315 & 0.358 & 0.338 & 0.249 \\
+  Logistic regression on 4~s windows                & 0.258 & 0.593 & 0.167 & 0.014 \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+The window-based baseline detects many falls (F1 0.59 at tIoU 0.1) but places them poorly: a 4~s window around a 2~s fall cannot exceed tIoU of about 0.4. This motivates the planned formulation: predict a fall probability for every frame, then turn the frame scores into intervals by thresholding, merging and refining the boundaries.
+
+% =====================================================================
+\section{Data description}
+
+\subsection{Origin}
+
+The data come from the LIARA laboratory at the Université du Québec à Chicoutimi (UQAC). Recordings were made in an instrumented apartment of about 40~m$^2$ with three Novelda XeThru X4M200 UWB radars (serial numbers 29171, 29444 and 30722) mounted on the walls. Each radar measures the channel impulse response (CIR), i.e.\ how strongly the room reflects the radar pulse at each distance. The three radars are aligned on a common 50~Hz time grid.
+
+The source material consists of two separate corpora:
+\begin{itemize}
+  \item \textbf{Falls:} four simulated fall types (\texttt{Chute01}--\texttt{Chute04}) performed on a mat at three fixed positions, in three datasets, plus recordings of other actions and of the empty room;
+  \item \textbf{Activities of daily living (ADL):} 15 activities, for example cooking pasta, making tea, washing dishes, brushing teeth, eating, reading, using a computer, walking, putting on shoes and sleeping.
+\end{itemize}
+The two corpora have different participants, and the train/validation/test split separates subjects within each corpus. The dataset is released under the CC~BY-NC~4.0 licence. The challenge rules forbid using the original LIARA recordings, so all work is done on the published streams.
+
+\subsection{Continuous streams}
+
+The organisers built continuous streams by concatenating pieces of the source recordings: activity files are cut at random points, fall recordings are cropped with random margins around the fall, and consecutive pieces are joined with a 0.2~s crossfade so that a join does not itself reveal a fall. Each stream lasts about 30~minutes.
+
+\begin{center}
+\begin{tabular}{lrrrrr}
+  \toprule
+  Split & Streams & Duration & Falls & Flagged falls & Mean fall duration \\
+  \midrule
+  Train      & 13 & 6.18~h & 359 & 173 & 1.83~s \\
+  Validation &  5 & 2.05~h & 119 &  52 & 2.08~s \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+A fall is \emph{flagged} when it is marked low quality (radar response below a residual threshold, mostly fall dataset~3) or as needing review. Flagged falls remain in the streams, but the official evaluation ignores them. The four fall types and the three fall datasets are equally represented. The test streams and their labels are withheld.
+
+\subsection{Files used}
+
+The model and the analysis use three files from the package. The examples below are real values from the training stream \texttt{train\_00}.
+
+\paragraph{\texttt{streams/\{train,val\}/stream\_XX.h5}: radar signal.}
+One HDF5 file per stream; the file \texttt{streams/train/stream\_00.h5} is the stream \texttt{train\_00}, and so on up to \texttt{train\_12} and \texttt{val\_04}. Each file contains three arrays and four attributes:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{L{2.5cm}L{2.3cm}YL{3.6cm}}
+  \toprule
+  Field & Type, shape & Content & Example (\texttt{train\_00}) \\
+  \midrule
+  \texttt{cir} & float32, $(3, T, 368)$ &
+    Radar signal: radar $\times$ frame $\times$ value. Values are small, about $\pm 0.01$. Our analysis indicates that values 0--183 and 184--367 are the I and Q components of 184 range bins (details in the preprocessing section). &
+    $T = 88\,117$; \texttt{cir[0, 0, 0:4]} = 0.00168, 0.00157, 0.00310, 0.00367 \\
+  \texttt{t} & float64, $(T,)$ &
+    Time of each frame in seconds from the start of the stream, in steps of 0.02~s (50~Hz). &
+    0.00, 0.02, 0.04, \dots, 1762.32 \\
+  \texttt{radar\_serials} & int32, $(3,)$ &
+    Serial number of the radar stored at each index of the first axis of \texttt{cir}. &
+    29171, 29444, 30722 \\
+  attributes & scalars &
+    \texttt{split}, \texttt{stream\_index}, generator \texttt{seed}, crossfade length \texttt{fade\_s} (seconds). &
+    \texttt{train}, 0, 2027, 0.2 \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{\texttt{streams\_events.csv}: fall labels.}
+One row per annotated fall, 478 rows (359 train, 119 validation). Columns marked $^\dagger$ are used to build the frame labels or to decide which falls are evaluated.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{L{3.1cm}L{1.5cm}YL{3.6cm}}
+  \toprule
+  Column & Type & Content & Example \\
+  \midrule
+  \texttt{stream\_id}$^\dagger$ & text & Stream that contains the fall. & \texttt{train\_00} \\
+  \texttt{event\_id} & text & Identifier of the fall; equal to the \texttt{segment\_id} of the fall piece in \texttt{streams\_composition.csv}. & \texttt{train\_00\_0017} \\
+  \texttt{t\_start}$^\dagger$, \texttt{t\_end}$^\dagger$ & float (s) & Start and end of the fall in the stream. & 193.520, 195.580 \\
+  \texttt{fall\_type} & text & Fall type, \texttt{Chute01} to \texttt{Chute04}. & \texttt{Chute03} \\
+  \texttt{quality}$^\dagger$ & text & \texttt{normal}, or \texttt{low} when the radar response is below the organisers' residual threshold. & \texttt{normal} \\
+  \texttt{needs\_review}$^\dagger$ & boolean & Boundaries still to be checked by the organisers. & \texttt{false} \\
+  \texttt{ignore}$^\dagger$ & boolean & Ignore zone for scoring; \texttt{false} for every published fall. & \texttt{false} \\
+  \texttt{dataset} & text & Fall dataset the recording comes from. & \texttt{Dataset 3} \\
+  \texttt{source\_path} & text & Source recording. Not used. & \texttt{falls/\allowbreak Dataset~3/\allowbreak Test\_P3\_3/\allowbreak Chute03\_152.json} \\
+  \texttt{source\_t\_start}, \texttt{source\_t\_end} & float (s) & Fall bounds inside the source recording. Not used. & 4.500, 6.560 \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+A fall is evaluated when \texttt{quality} is \texttt{normal} and \texttt{needs\_review} and \texttt{ignore} are \texttt{false}; otherwise it is \emph{flagged}. Frame $t$ gets the label 1 when it lies between \texttt{t\_start} and \texttt{t\_end} of an evaluated fall.
+
+\paragraph{\texttt{streams\_composition.csv}: how each stream was assembled.}
+One row per source piece, 2\,346 rows for the train and validation streams: 1\,844 activity pieces, 478 fall pieces and 24 other pieces. It is used for analysis only and is not available for the test streams.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{L{3.1cm}L{1.5cm}YL{3.6cm}}
+  \toprule
+  Column & Type & Content & Example \\
+  \midrule
+  \texttt{stream\_id} & text & Stream that contains the piece. & \texttt{train\_00} \\
+  \texttt{segment\_id} & text & Identifier of the piece. & \texttt{train\_00\_0017} \\
+  \texttt{kind} & text & \texttt{adl} (daily activity), \texttt{fall}, or \texttt{other} (other actions or empty room). & \texttt{fall} \\
+  \texttt{label} & text & Activity name in French (e.g.\ \texttt{Faire\_pates}: cooking pasta), fall type, \texttt{Autre} or \texttt{Empty}. & \texttt{Chute03} \\
+  \texttt{dataset} & text & Fall dataset; empty for activities. & \texttt{Dataset 3} \\
+  \texttt{t\_start}, \texttt{t\_end} & float (s) & Position of the piece in the stream. Consecutive pieces overlap by the 0.2~s crossfade. & 189.020, 202.500 \\
+  \texttt{path} & text & Source recording. Not used. & \texttt{falls/\allowbreak Dataset~3/\allowbreak Test\_P3\_3/\allowbreak Chute03\_152.json} \\
+  \texttt{source\_t0}, \texttt{source\_t1} & float (s) & Part of the source recording that was used. & 0.000, 13.473 \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{How the two tables connect.} The fall \texttt{train\_00\_0017} (193.520--195.580~s) lies inside the fall piece with the same identifier (189.020--202.500~s): the piece adds 4.5~s of context before the fall and 6.9~s after it, during which the person lies on the floor. The joins between pieces are where \texttt{t\_end} of one piece and \texttt{t\_start} of the next overlap; for example, the activity piece \texttt{train\_00\_0000} (\texttt{Faire\_pates}) ends at 10.940~s and the next piece starts at 10.740~s.
+
+The \texttt{segments/} folder, which holds the aligned source recordings used to build the streams, is not used.
+
+\subsection{Code provided by the organisers}
+
+The package also contains a Python library, \texttt{abc2027}, and a starter notebook:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.7cm}X}
+  \toprule
+  File & Purpose \\
+  \midrule
+  \texttt{evaluate.py}   & Official evaluator: matches predictions to falls by tIoU, reports event F1 at several thresholds, boundary errors and false alarms per hour. The option \texttt{-{}-ignore-flagged} treats flagged falls as ignore zones, as on the test set. \\
+  \texttt{baseline.py}   & The two baselines above: energy thresholding and logistic regression on windows. \\
+  \texttt{background.py} & Background removal by a causal exponential moving average, per radar and per value. \\
+  \texttt{align.py}      & Aligns the three radars of a source recording on the 50~Hz grid. \\
+  \texttt{annotate.py}   & The procedure used to place fall boundaries from the change in the static radar profile. \\
+  \texttt{streams.py}, \texttt{build\_streams.py} & Plan and write the continuous streams from source segments. \\
+  \texttt{starter\_}\allowbreak\texttt{notebook.ipynb} & Loads a validation stream, plots its energy with the annotated falls, builds a short extra stream, runs the baselines and scores them. \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+
+We use the evaluator through a wrapper that scores one split at a time with flagged falls ignored; the command given by the organisers scores train and validation together and under-reports validation scores. We use \texttt{background.py} as a reference: our own background removal reproduces it exactly. The baselines serve as the score to beat. The annotation and stream-building code explain how the labels and the joins were produced.
+
+% =====================================================================
+\input{preprocess_en.tex}
+
+% =====================================================================
+\section*{References}
+\begin{flushleft}
+\begin{itemize}[label={}]
+  \item Maitre, Bouchard and Gaboury, IEEE Journal of Biomedical and Health Informatics, 2021. \href{https://doi.org/10.1109/JBHI.2020.3027967}{doi:10.1109/JBHI.2020.3027967}
+  \item Imbeault-Nepton et al., GoodIT 2023. \href{https://doi.org/10.1145/3582515.3609535}{doi:10.1145/3582515.3609535}
+  \item Abudalfa and Bouchard, Transportation Research Procedia, 2025. \href{https://doi.org/10.1016/j.trpro.2025.03.039}{doi:10.1016/j.trpro.2025.03.039}
+  \item Abudalfa and Bouchard, Applied Intelligence, 2025. \href{https://doi.org/10.1007/s10489-024-06156-9}{doi:10.1007/s10489-024-06156-9}
+\end{itemize}
+\end{flushleft}
+
+\end{document}

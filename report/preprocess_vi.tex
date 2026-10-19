@@ -1,0 +1,252 @@
+% Mục: tiền xử lý dữ liệu (tiếng Việt). Được chèn vào report_vi.tex.
+\section{Tiền xử lý dữ liệu}\label{sec:preprocess}
+
+\providecommand{\testq}[2]{\par\medskip\noindent\textbf{Kiểm chứng #1: #2}\par\nopagebreak}
+\providecommand{\testpart}[2]{\par\noindent\hangindent=1.5em\hangafter=0\textit{#1.}~#2\par}
+
+Tiền xử lý biến tín hiệu radar thô của một luồng thành một mảng đặc trưng gọn mà mô hình phát hiện có thể dùng được. Mỗi bước xử lý một đặc điểm của dữ liệu mà chúng tôi phát hiện khi khám phá, và đã được kiểm chứng bằng phép thử thống kê trên dữ liệu đã công bố. Hình~\ref{fig:pipeline} tóm tắt năm bước; phần còn lại của mục này giải thích lần lượt từng bước: quan sát được gì, kiểm chứng ra sao, bước đó làm gì, và nó thay đổi điều gì.
+
+\begin{figure}[ht]
+  \centering
+  \input{pipeline_vi.tex}
+  \caption{Quy trình tiền xử lý. Shape bên phải là (radar, frame, giá trị). Bước 3 và 4 được áp dụng riêng cho hai đầu ra của bước loại nền, tạo thành sáu kênh: ba radar nhân hai cách loại nền.}
+  \label{fig:pipeline}
+\end{figure}
+
+Trong toàn mục, $x_{r,t,b}$ là giá trị của radar $r$ tại frame $t$ và vị trí $b$ trong frame.
+
+% ---------------------------------------------------------------------
+\subsection{Bước 1: frame lặp}
+
+\paragraph{Phát hiện.} Khoảng 26\% số frame là \emph{bản sao y hệt} frame ngay trước: cả 368 giá trị trùng nhau đến từng bit (26.0, 26.3 và 26.4\% với radar 0, 1 và 2 trên \texttt{val\_01}). Phép đo radar thật luôn có nhiễu, nên hai lần đo liên tiếp không thể trùng nhau hoàn toàn. Vì vậy các frame này là phép đo cũ được ghi lại, không phải phép đo mới.
+
+\paragraph{Kiểm chứng.} Ba phép thử dưới đây dùng luồng \texttt{val\_01}, khoảng 88\,400 frame mỗi radar.
+
+\testq{1.1}{``trùng nhau'' có rõ ràng không?}
+\testpart{Cách làm}{Với mọi radar và mọi cặp frame liền nhau $(t-1, t)$, chúng tôi đếm số giá trị bằng nhau tuyệt đối trên 368, $n_t = \#\{b : x_{r,t,b} = x_{r,t-1,b}\}$, rồi vẽ histogram của $n_t$ (Hình~\ref{fig:repeated}a). Với các cặp không phải bản sao, chúng tôi tính thêm chênh lệch khác 0 nhỏ nhất $|x_{r,t,b} - x_{r,t-1,b}|$ (radar~0).}
+\testpart{Kỳ vọng}{Nếu bản sao sinh ra từ một cơ chế riêng, tức một frame cũ được ghi lại, thì $n_t$ chia thành hai nhóm và không có gì ở giữa. Nếu đó chỉ là trùng hợp giữa các phép đo có nhiễu, $n_t$ sẽ trải đều từ 0 đến 368.}
+\testpart{Kết quả}{Trong 265\,260 cặp, 69\,578 cặp trùng đủ 368 giá trị. 195\,682 cặp còn lại trùng 0 giá trị (191\,690 cặp), 1 giá trị (3\,956) hoặc 2 giá trị (36); không có cặp nào trùng từ 3 đến 367. Chênh lệch khác 0 nhỏ nhất giữa hai frame thật là $2.2\times10^{-10}$ (trung vị $8.3\times10^{-6}$). Vì vậy phép so sánh bằng tuyệt đối tách hai nhóm hoàn toàn và không cần ngưỡng dung sai.}
+
+\testq{1.2}{các bản sao có theo quy luật không?}
+\testpart{Cách làm}{Trên radar~0, chúng tôi lấy chỉ số của các frame bản sao và tính khoảng cách giữa hai bản sao liên tiếp (Hình~\ref{fig:repeated}b). Kết quả được so với một mô hình đơn giản: radar đo ở $f_r$~Hz, được ghi lên lưới 50~Hz bằng cách giữ phép đo mới nhất. Trên radar~1, chúng tôi đếm thêm độ dài các chuỗi bản sao liên tiếp.}
+\testpart{Kỳ vọng}{Theo mô hình này, tỉ lệ bản sao là $1 - f_r/50$ và khoảng cách tập trung quanh $50/(50 - f_r)$ frame.}
+\testpart{Kết quả}{Khoảng cách 2, 3 và 4 frame xuất hiện 7\,683, 5\,740 và 6\,076 lần, nhiều hơn hẳn mọi khoảng cách khác (1 frame: 642; 5 frame: 883; 8 frame: 751). Tỉ lệ 26\% cho $f_r \approx 37$~Hz và khoảng cách trung bình dự đoán $50/13 \approx 3.85$ frame, khớp với histogram. Phần lớn bản sao chỉ dài một frame (22\,434 chuỗi dài 1), nhưng có 197 chuỗi dài từ 2 đến 25 frame (tới 0.5~giây), và có đoạn cứ một frame thật lại một bản sao, khiến tần số thực tế chỉ còn 25~Hz.}
+
+\testq{1.3}{ba radar có bị giữ frame cùng lúc không?}
+\testpart{Cách làm}{Chúng tôi so xác suất radar 0 và 1 cùng sao chép một frame với tích xác suất riêng của từng radar, và vẽ các frame bị sao chép trên từng radar trong 2~giây đầu một cú ngã (Hình~\ref{fig:repeated}c).}
+\testpart{Kỳ vọng}{Nếu các radar bị giữ frame độc lập, xác suất cùng lúc bằng tích hai xác suất; nếu chúng được ghi cùng nhau, xác suất cùng lúc sẽ gần bằng xác suất riêng.}
+\testpart{Kết quả}{Xác suất cùng lúc là 0.247, so với $0.260 \times 0.263 \approx 0.068$ nếu độc lập, và cả ba radar bị sao chép ở cùng những frame. Ba radar được ghi cùng nhau và bị giữ frame cùng nhau, nên bản sao là đặc tính của hệ thống ghi chứ không phải của một cảm biến.}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{figures/vi/repeated_frames.pdf}
+  \caption{Frame lặp trên \texttt{val\_01}. (a) Số giá trị trùng giữa hai frame liền nhau; bản sao trùng đủ 368. (b) Khoảng cách giữa các frame lặp. (c) Ba radar lặp cùng những frame.}
+  \label{fig:repeated}
+\end{figure}
+
+\paragraph{Phương pháp.} Một frame được đánh dấu là lặp khi mọi giá trị của nó bằng frame trước:
+\[
+  \text{rep}_{r,t} = \bigwedge_{b=0}^{367} \big[x_{r,t,b} = x_{r,t-1,b}\big], \qquad \text{rep}_{r,0} = \text{sai}.
+\]
+Mỗi frame lặp $t$ được thay, cho từng radar và từng vị trí, bằng nội suy tuyến tính giữa frame thật gần nhất phía trước ($a$) và phía sau ($c$):
+\[
+  \hat x_{r,t,b} = x_{r,a,b} + \frac{t-a}{c-a}\,\big(x_{r,c,b} - x_{r,a,b}\big).
+\]
+Một chuỗi nhiều bản sao liên tiếp được lấp bằng các điểm chia đều trên cùng đoạn thẳng. Frame thật giữ nguyên.
+
+\paragraph{Tác dụng.} Khi chưa nội suy, tín hiệu có dạng bậc thang (Hình~\ref{fig:interp}a). Hiệu frame dùng ở bước~2 khi đó bằng đúng 0 tại mọi bản sao, còn frame thật kế tiếp phải gánh hai bước thay đổi cùng lúc. Với tín hiệu thay đổi $c$ mỗi frame, năng lượng của hiệu nhảy xen kẽ giữa $0$ và $4c^2$ thay vì luôn bằng $c^2$. Quanh cú ngã trong Hình~\ref{fig:interp}, 27\% số frame có năng lượng bằng 0 trước nội suy và không còn frame nào như vậy sau nội suy. Về AUC theo frame của năng lượng chuyển động (Bảng~\ref{tab:auc}), nội suy nâng hiệu frame thô từ 0.780 lên 0.910 trên train và từ 0.794 lên 0.938 trên validation. Sau khi làm mượt 0.5~giây thì khác biệt biến mất, vì phép lấy trung bình cũng san phẳng răng cưa; tuy vậy nội suy vẫn cần cho các mô hình nhìn trực tiếp từng frame.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.92\linewidth]{figures/vi/interpolation.pdf}
+  \caption{Nội suy quanh một cú ngã của \texttt{val\_01} (378.0--379.7~giây, vùng tô). (a) Một vị trí trong 0.6~giây. (b, c) Năng lượng hiệu frame của radar~1 trước và sau nội suy, cùng thang đo.}
+  \label{fig:interp}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\subsection{Bước 2: loại nền tĩnh}
+
+\paragraph{Phát hiện.} Tín hiệu thô bị chi phối bởi phản xạ của tường và đồ đạc, gần như không đổi theo thời gian; chuyển động của người chỉ là một thay đổi nhỏ chồng lên trên. Chúng tôi chỉ giữ thay đổi đó bằng cách trừ đi một ước lượng $s_t$ của nền tĩnh: $y_t = x_t - s_t$. Hai cách ước lượng được so sánh.
+
+\paragraph{Trung bình trượt hàm mũ (EMA).} Nền là trung bình có trọng số của các frame quá khứ,
+\[
+  s_0 = x_0, \qquad s_t = \alpha\, s_{t-1} + (1-\alpha)\, x_t, \qquad \alpha = e^{-1/(f_s \tau)},
+\]
+tức nền mới gồm $\alpha$ phần nền đã ước lượng đến frame trước cộng $1-\alpha$ phần frame mới. Với $f_s = 50$~Hz, hằng số thời gian $\tau = 1$~giây cho $\alpha = 0.980$: 98\% nền cũ, 2\% frame mới.
+
+\paragraph{Hiệu frame.} Nền đơn giản là frame ngay trước, $y_t = x_t - x_{t-1}$.
+
+\paragraph{Liên hệ giữa hai cách.} Thay $s_t$ vào $y_t$ ta được
+\[
+  y^{\text{EMA}}_t = \alpha\, y^{\text{EMA}}_{t-1} + \alpha\,(x_t - x_{t-1}),
+\]
+nghĩa là phần dư EMA chính là hiệu frame được cộng dồn và rò rỉ chậm. Khi nền nhảy một lượng $h$ rồi giữ nguyên, hiệu frame chỉ phản ứng trong đúng một frame, còn phần dư EMA giảm dần theo $h\,e^{-t/\tau}$ và kéo dài vài giây (Hình~\ref{fig:step}).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.6\linewidth]{figures/vi/step_response.pdf}
+  \caption{Phần dư sau khi nền thay đổi đột ngột và giữ nguyên từ $t = 0$.}
+  \label{fig:step}
+\end{figure}
+
+\paragraph{Kiểm chứng.}
+
+\testq{2.1}{EMA của chúng tôi có khớp với của ban tổ chức không?}
+\testpart{Cách làm}{Chạy hàm \texttt{remove\_background\_ema} của chúng tôi và hàm \texttt{subtract\_background} của ban tổ chức trên \texttt{val\_04} với $\tau = 1, 2, 3$~giây, rồi lấy sai khác tuyệt đối lớn nhất trên mọi giá trị.}
+\testpart{Kết quả}{Sai khác bằng đúng 0.0 với cả ba hằng số thời gian: hai cách cài đặt cho kết quả giống hệt, nên các so sánh dưới đây cũng áp dụng cho baseline của ban tổ chức.}
+
+\testq{2.2}{hai cách loại nền phản ứng thế nào với chỗ nối và với người nằm yên?}
+\testpart{Cách làm}{Trên \texttt{val\_04}, quanh cú ngã được đánh giá đầu tiên (25.6--26.9~giây), chúng tôi loại nền bằng hiệu frame và bằng EMA ($\tau = 1$ và 3~giây), sau khi nội suy. Phần dư của radar~1 được vẽ dạng ảnh, cùng với năng lượng $E_t = \sum_{r,b} y_{r,t,b}^2$ làm mượt 0.5~giây, mỗi đường chia cho giá trị lớn nhất của nó (Hình~\ref{fig:background}). Thời điểm các chỗ nối được lấy từ \texttt{streams\_composition.csv}, chỉ dùng để phân tích.}
+\testpart{Kỳ vọng}{Theo đáp ứng bậc (Hình~\ref{fig:step}), EMA phải để lại một đuôi vài giây sau mỗi thay đổi kéo dài của nền, còn hiệu frame thì không.}
+\testpart{Kết quả}{Có hai tình huống tạo ra đúng kiểu thay đổi kéo dài đó:}
+\begin{itemize}
+  \item \emph{Chỗ nối giữa hai bản ghi.} Tại mỗi chỗ nối, nền tĩnh của bản ghi này được thay bằng nền của bản ghi khác. Trong \texttt{val\_04}, các chỗ nối ở khoảng 20.6~giây và 32.8~giây tạo ra phần dư EMA lớn trên mọi vị trí, mờ dần trong vài giây. Năng lượng của chúng còn cao hơn cả cú ngã, nên bất kỳ ngưỡng nào trên năng lượng EMA bắt được cú ngã cũng sẽ báo động tại các chỗ nối. Hiệu frame chỉ cho một vạch mảnh và gần như không có năng lượng.
+  \item \emph{Nằm yên sau khi ngã.} Người đã ở vị trí mới nên nền đã thay đổi. EMA còn giữ phần dư tới khoảng 30~giây, dù cú ngã được gán nhãn kết thúc ở 26.9~giây và các frame sau đó có nhãn ``không ngã''.
+\end{itemize}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.92\linewidth]{figures/vi/background.pdf}
+  \caption{Loại nền quanh cú ngã đầu tiên của \texttt{val\_04} (vạch đứt), sau nội suy. Ba ô trên: phần dư của radar~1. Ô dưới: năng lượng trên cả ba radar; vạch chấm là chỗ nối giữa hai bản ghi.}
+  \label{fig:background}
+\end{figure}
+
+\testq{2.3}{phần dư nào mang nhiều thông tin về cú ngã hơn?}
+\testpart{Cách làm}{Với mỗi luồng của một tập: (i) frame $t$ có nhãn $\ell_t = 1$ nếu nằm trong một cú ngã được đánh giá, ngược lại là 0; (ii) các frame nằm trong cú ngã bị gắn cờ bị loại ra, giống cách chấm điểm chính thức; (iii) năng lượng $E_t$ được dùng ở dạng thô hoặc làm mượt bằng trung bình trượt 25 frame (0.5~giây). Sau đó gộp frame của mọi luồng trong tập và tính diện tích dưới đường ROC,
+\[
+  \text{AUC} = P\big(E_i > E_j \,\big|\, \ell_i = 1,\ \ell_j = 0\big),
+\]
+tức xác suất một frame ngã ngẫu nhiên có năng lượng cao hơn một frame không ngã ngẫu nhiên. Làm trên 13 luồng train và 5 luồng validation.}
+\testpart{Kỳ vọng}{Không huấn luyện mô hình nào: AUC bằng 0.5 nghĩa là năng lượng không nói gì về cú ngã, bằng 1.0 là tách hoàn hảo. AUC càng cao thì đầu vào càng giữ nhiều thông tin về cú ngã và ít thông tin về những thứ khác.}
+\testpart{Kết quả}{Bảng~\ref{tab:auc} và Hình~\ref{fig:aucstreams}. Sau khi làm mượt, hiệu frame tốt hơn mọi biến thể EMA trên từng luồng trong 18 luồng, và hằng số thời gian càng dài thì càng kém vì đuôi càng dài. Khoảng cách nhỏ nhất là ở \texttt{train\_10} (0.843 so với 0.832). Nội suy chủ yếu giúp hiệu frame thô (bước~1).}
+
+\begin{table}[ht]
+  \centering
+  \caption{AUC theo frame của năng lượng chuyển động. Thô: năng lượng từng frame; làm mượt: trung bình trượt 0.5~giây.}
+  \label{tab:auc}
+  \begin{tabularx}{\linewidth}{Ycccc}
+    \toprule
+    Đầu vào & Train thô & Train làm mượt & Val thô & Val làm mượt \\
+    \midrule
+    Phần dư EMA, $\tau = 1$~giây & 0.879 & 0.889 & 0.903 & 0.915 \\
+    Phần dư EMA, $\tau = 2$~giây & -- & 0.873 & -- & 0.908 \\
+    Phần dư EMA, $\tau = 3$~giây (ban tổ chức) & -- & 0.870 & -- & 0.909 \\
+    Hiệu frame & 0.780 & 0.930 & 0.794 & 0.961 \\
+    Hiệu frame + nội suy & \textbf{0.910} & 0.929 & \textbf{0.938} & \textbf{0.962} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{figures/vi/auc_streams.pdf}
+  \caption{AUC theo frame (làm mượt) của từng luồng; vạch chấm ngăn 13 luồng train với 5 luồng validation.}
+  \label{fig:aucstreams}
+\end{figure}
+
+\paragraph{Lựa chọn.} Hiệu frame là đầu vào chính. Phần dư EMA với $\tau = 1$~giây được giữ làm đầu vào phụ: cái đuôi của nó là nhược điểm khi dùng trực tiếp làm điểm số, nhưng nó cũng cho biết tư thế đã thay đổi so với vài giây trước, giúp nhận ra người đang nằm trên sàn. Cả hai đều được tính sau khi nội suy.
+
+% ---------------------------------------------------------------------
+\subsection{Bước 3: từ giá trị I/Q sang biên độ theo range bin}
+
+\paragraph{Phát hiện.} Ban tổ chức mô tả mỗi frame có 368 range bin. Các kiểm định của chúng tôi lại cho thấy đó là 184 range bin, mỗi bin có hai giá trị: giá trị $k$ là thành phần đồng pha $I$ và giá trị $k+184$ là thành phần vuông pha $Q$ của cùng bin $k$. Hai giá trị này tạo thành số phức $z = I + jQ$, có thể hình dung như một cây kim quay: độ dài $|z|$ là độ mạnh của phản xạ, góc của kim là pha. Dịch chuyển chừng một centimet đã làm kim quay một góc lớn, nên các chuyển động nhỏ chủ yếu hiện ra ở góc quay.
+
+\paragraph{Kiểm chứng.} Mọi phép thử dùng hiệu frame sau nội suy, tức chỉ phần chuyển động của tín hiệu. Mỗi phép thử nhắm vào một cách hiểu khác về nửa sau của frame: (a) các range bin xa hơn, (c) bản sao của nửa đầu hoặc một anten thứ hai, (d) một kênh không liên quan. Chỉ cách hiểu I/Q vượt qua cả năm phép thử.
+
+\testq{3.1}{giá trị 184--367 có phải các bin xa hơn không?}
+\testpart{Cách làm}{Trên \texttt{val\_01}, với mỗi radar và mỗi vị trí $k = 0, \dots, 183$, lấy trung bình $|y|$ trên mọi frame cho giá trị $k$ và cho giá trị $k + 184$. Ta được hai đường 184 điểm, là hồ sơ chuyển động của từng nửa, và tính hệ số tương quan Pearson giữa chúng (Hình~\ref{fig:iq}a).}
+\testpart{Kỳ vọng}{Nếu nửa sau là các bin xa hơn, người đứng gần radar chỉ làm sáng nửa đầu và hai đường sẽ khác nhau. Nếu hai nửa mô tả cùng các bin, hai đường trùng nhau.}
+\testpart{Kết quả}{Hai đường chồng khít trên các vị trí 0--182 ở mọi radar, tương quan 0.63, 0.85 và 0.96. Các giá trị thấp hơn là do một đỉnh duy nhất ở vị trí 183 chỉ có ở một nửa (và vài khác biệt nhỏ ở vị trí 0--10 trên radar~1). Loại cách hiểu (a).}
+
+\testq{3.2}{nửa sau có phải bản sao, hay một anten thứ hai?}
+\testpart{Cách làm}{Trên radar~0 của \texttt{val\_01}, với $k = 4, \dots, 169$, tính tương quan Pearson theo thời gian giữa $y_k(t)$ và $y_{k+184}(t)$. Làm mốc tham chiếu, tính cùng tương quan đó giữa hai vị trí cạnh nhau $y_k(t)$ và $y_{k+1}(t)$, vốn nhìn thấy cùng một người. So sánh thêm tổng năng lượng của hai nửa.}
+\testpart{Kỳ vọng}{Một bản sao, hoặc một anten nhìn cùng cảnh với cùng pha, sẽ tương quan ít nhất mạnh bằng hai vị trí cạnh nhau. Với I/Q, $I = a\cos\varphi$ và $Q = a\sin\varphi$: khi góc $\varphi$ thay đổi, hai thành phần không tương quan nhưng có cùng năng lượng.}
+\testpart{Kết quả}{Trung vị tương quan là $-0.005$ với cặp $(k, k+184)$, so với $0.770$ ở hai vị trí cạnh nhau, và tỉ lệ năng lượng hai nửa là 0.953 (Hình~\ref{fig:iqcorr}): hai nhóm hệ số tương quan không chồng lên nhau. Loại cách hiểu (c). Hai kênh không liên quan cũng không tương quan, nên cần thêm các phép thử 3.3--3.5.}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.75\linewidth]{figures/vi/iq_correlation.pdf}
+  \caption{Kiểm chứng 3.2: tương quan theo thời gian giữa giá trị $k$ và $k+184$ (cặp I/Q giả định) và giữa hai vị trí cạnh nhau $k$ và $k+1$.}
+  \label{fig:iqcorr}
+\end{figure}
+
+\testq{3.3}{$z = I + jQ$ có quay theo một chiều xác định không?}
+\testpart{Cách làm}{Trên \texttt{val\_00}--\texttt{val\_02}, giữ lại các đoạn có chuyển động (té ngã, đi lại, dọn dẹp, xác định nhờ file composition) và cắt thành các cửa sổ 64 frame (1.28~giây) không chồng nhau. Trong mỗi cửa sổ và với mỗi radar, chọn bin $k$ có biên độ trung bình lớn nhất, tạo $z(t) = y_k(t) + j\,y_{k+184+d}(t)$ với độ lệch $d = -6, \dots, 6$, nhân với cửa sổ Hann rồi lấy biến đổi Fourier. $E_+$ và $E_-$ là công suất ở tần số dương và tần số âm, và độ bất đối xứng là $A = (E_+ - E_-)/(E_+ + E_-)$. Làm đối chứng, thay $Q$ bằng bin $k$ của một radar khác: cũng là chuyển động thật cùng thời điểm, nhưng không phải cùng một cây kim. Tổng cộng 3\,591 cửa sổ.}
+\testpart{Kỳ vọng}{Phổ của hai tín hiệu thực không liên quan luôn đối xứng, nên $|A| \approx 0$. Một cây kim quay một chiều dồn công suất về một phía, nên $|A|$ lớn. Nếu ghép đúng cặp thì $|A|$ đạt đỉnh tại $d = 0$.}
+\testpart{Kết quả}{Tại $d = 0$, trung bình $|A|$ là 0.272 và 21.5\% số cửa sổ vượt 0.5; khi ghép với radar khác chỉ còn 0.062 và không cửa sổ nào vượt 0.5. Độ bất đối xứng giảm còn 0.25 tại $d = \pm 1$, 0.18 tại $\pm 2$ và 0.07--0.12 từ $\pm 3$ trở đi (Hình~\ref{fig:iq}b); các bin cạnh nhau nhìn thấy cùng một người, nên mức giảm là từ từ. Chỉ cặp $(k, k + 184)$ tạo thành một cây kim quay.}
+
+\testq{3.4}{các bin cạnh nhau có quay cùng chiều không?}
+\testpart{Cách làm}{Trong cùng các cửa sổ, lấy dấu của $A$ tại các bin $k-1$, $k$ và $k+1$ ($d = 0$) và đếm số cửa sổ có ba dấu giống nhau.}
+\testpart{Kỳ vọng}{Một người chiếm nhiều bin, nên với I/Q ba bin thường quay cùng chiều. Nếu dấu là ngẫu nhiên, xác suất ba dấu giống nhau là $2 \times (1/2)^3 = 0.25$.}
+\testpart{Kết quả}{Ba dấu giống nhau trong 70.7\% số cửa sổ. Chiều quay thuộc về người đang chuyển động, không phải nhiễu riêng của một bin.}
+
+\testq{3.5}{chiều quay có khớp với chiều di chuyển không?}
+\testpart{Cách làm}{Trên \texttt{val\_01} và \texttt{val\_03}, riêng từng radar, luồng được cắt thành các cửa sổ 1~giây. \emph{Chiều di chuyển} được đo mà không dùng tới pha: từ năng lượng thay đổi ở từng bin, $E_k$, tính trọng tâm $c = \sum_k k E_k / \sum_k E_k$ và vận tốc của nó theo bin mỗi giây (âm khi người tiến lại gần). \emph{Chiều quay} là bước pha trung bình giữa hai frame liền nhau, $\arg \sum_{t,k} \overline{z_{t,k}}\, z_{t+1,k}$, sau khi trừ trung bình cửa sổ. Giữ 20\% số cửa sổ có nhiều chuyển động nhất (khoảng 350 cửa sổ mỗi radar) và tính tương quan Pearson giữa vận tốc và chiều quay. Làm đối chứng, lệch $Q$ đi 10~giây.}
+\testpart{Kỳ vọng}{Với I/Q, cây kim quay một chiều khi người tiến lại gần và chiều ngược lại khi người ra xa, nên tương quan phải khác 0 rõ ràng và cùng dấu trên mọi radar. Nếu không có quan hệ pha, tương quan gần 0.}
+\testpart{Kết quả}{Tương quan là $-0.26$, $-0.33$ và $-0.41$ trên \texttt{val\_01}, $-0.22$, $-0.30$ và $-0.48$ trên \texttt{val\_03}; phép đối chứng cho giá trị từ $-0.06$ đến $+0.12$ và không nhất quán về dấu (Hình~\ref{fig:iq}c). Bản thân dấu âm chỉ là quy ước của chip; điều quan trọng là nó giống nhau ở mọi nơi. Tương quan chỉ ở mức vừa vì trọng tâm năng lượng là ước lượng thô của vị trí người, và vì radar chỉ đo khoảng 37 lần mỗi giây: chuyển động nhanh làm kim quay quá nhanh và trông như quay ngược, giống bánh xe trong phim. Loại cách hiểu (d).}
+
+\medskip
+Chúng tôi chưa xác định được nửa nào là $I$, nửa nào là $Q$; điều này chỉ đảo dấu của pha và không ảnh hưởng tới biên độ.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{figures/vi/iq_evidence.pdf}
+  \caption{Bằng chứng giá trị $k$ và $k+184$ là thành phần I và Q của cùng một range bin. (a) Hai nửa có cùng hồ sơ chuyển động. (b) Độ bất đối xứng của chiều quay theo độ lệch khi ghép; vạch đứt là ghép hai radar khác nhau. (c) Chiều quay so với chiều di chuyển. (d) Đầu mút của $z$ quay quanh gốc toạ độ khi có chuyển động.}
+  \label{fig:iq}
+\end{figure}
+
+\paragraph{Phương pháp.} Sau khi loại nền, mỗi cặp được ghép thành biên độ
+\[
+  |y_{r,t,k}| = \sqrt{y_{r,t,k}^2 + y_{r,t,k+184}^2}, \qquad k = 0, \dots, 183.
+\]
+Thứ tự rất quan trọng: nền được loại riêng trên $I$ và $Q$ trước, điều này tương đương loại nền trên $z$ vì phép trừ là tuyến tính, rồi mới lấy biên độ. Nếu lấy biên độ trước thì sẽ mất các chuyển động chỉ làm kim quay. Tổng năng lượng không đổi ($\sum_b y_b^2 = \sum_k |y_k|^2$; trên \texttt{val\_04} tổng bình phương bằng $0.1242393$ cả trước và sau).
+
+\paragraph{Range bin.} Sau đó 184 biên độ được cắt và gộp bớt (Hình~\ref{fig:crop}). Bin cuối (183) có một bước nhảy về chuyển động trên cả ba radar, không khớp với các bin bên cạnh, còn các bin đầu (0--3) dao động bất thường; nhiều khả năng cả hai là hiệu ứng ở mép do cách xử lý bên trong radar. Chúng tôi bỏ bốn bin ở mỗi đầu và giữ các bin 4--179, mất khoảng 4\% dải khoảng cách. Các bin cạnh nhau tương quan mạnh (trung bình 0.77, phép thử~2 ở trên), nên lấy trung bình từng cặp bin liền kề giảm số bin xuống còn 88 mà mất rất ít thông tin. Hình cũng cho thấy chuyển động mạnh nhất ở 50 bin đầu và giảm dần theo khoảng cách.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{figures/vi/range_crop.pdf}
+  \caption{Biên độ trung bình của hiệu frame theo range bin trên \texttt{val\_01} (trục log). Các bin ở mép được tô là phần bị bỏ.}
+  \label{fig:crop}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\subsection{Bước 4: nén log và chuẩn hoá}
+
+\paragraph{Phát hiện.} Biên độ trải dài khoảng năm bậc độ lớn: phần lớn nằm giữa $10^{-6}$ và $10^{-4}$, với một đuôi dài tới $10^{-2}$ khi có người chuyển động gần radar (Hình~\ref{fig:lognorm}a). Ở thang tuyến tính, vài giá trị lớn sẽ lấn át mọi thứ mô hình học được.
+
+\paragraph{Phương pháp.} Mỗi giá trị được nén bằng $\log(|y| + \varepsilon)$, trong đó $\varepsilon = 10^{-7}$ gần với phân vị 0.1\% của biên độ và chỉ dùng để tránh $\log 0$. Mỗi kênh trong sáu kênh (hai cách loại nền nhân ba radar) sau đó được chuẩn hoá bằng trung bình và độ lệch chuẩn tính \emph{chỉ trên các luồng train}, rồi áp dụng nguyên cho validation và test, để không rò rỉ thông tin từ dữ liệu đánh giá. Trên các luồng train, trung bình của các kênh nằm trong khoảng $-11.5$ đến $-10.2$, độ lệch chuẩn từ 0.75 đến 1.33. Trên luồng validation \texttt{val\_04}, các kênh sau chuẩn hoá có trung bình từ $-0.06$ đến $0.28$ và độ lệch chuẩn từ 0.99 đến 1.23, không có giá trị thiếu hay vô cực (Hình~\ref{fig:lognorm}b).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{figures/vi/log_norm.pdf}
+  \caption{(a) Phân bố biên độ của hiệu frame trên \texttt{val\_01}, trục log. (b) Phân bố của sáu kênh sau chuẩn hoá trên \texttt{val\_04}.}
+  \label{fig:lognorm}
+\end{figure}
+
+% ---------------------------------------------------------------------
+\subsection{Bước 5: lưu sẵn đặc trưng}
+
+Các bước 1--4 được chạy một lần bằng \texttt{scripts/preprocess.py}. Với mỗi luồng trong 18 luồng, script lưu một mảng shape $(6, T, 88)$ vào \texttt{data/processed/<stream>.npy}, kèm thống kê chuẩn hoá của tập train (\texttt{norm\_stats.npz}) và các tham số đã dùng (\texttt{params.json}: $\tau = 1$~giây, gộp 2 bin, $\varepsilon = 10^{-7}$, bin 4--179). Bộ đặc trưng chiếm 3.0~GB, so với 6.3~GB của luồng thô, và hàm \texttt{load\_features} trả về luồng đã được chuẩn hoá. Nhờ vậy có thể huấn luyện mô hình nhiều lần mà không phải đọc lại dữ liệu thô.
+
+% ---------------------------------------------------------------------
+\subsection{Tóm tắt}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Các bước tiền xử lý, lý do và bằng chứng.}
+  \label{tab:preprocess}
+  \begin{tabularx}{\linewidth}{L{2.6cm}YL{4.6cm}}
+    \toprule
+    Bước & Lý do & Bằng chứng \\
+    \midrule
+    1. Frame lặp & 26\% số frame là bản sao; chúng tạo ra frame năng lượng 0 và răng cưa trong hiệu frame & bản sao trùng 368/368 giá trị, frame thật nhiều nhất 2; AUC thô 0.794 $\to$ 0.938 (val) \\
+    2. Loại nền & nền tĩnh che mất chuyển động; EMA để lại đuôi sau chỗ nối và sau cú ngã & AUC làm mượt 0.961 (hiệu frame) so với 0.909--0.915 (EMA, val) \\
+    3. Biên độ I/Q, range bin & mỗi frame là 184 bin $\times$ (I, Q); bin ở mép không tin cậy; bin cạnh nhau dư thừa & năm kiểm định I/Q; tương quan 0.77 giữa hai bin cạnh nhau \\
+    4. Log, chuẩn hoá & biên độ trải dài nhiều bậc độ lớn; các kênh khác thang đo & kênh validation sau chuẩn hoá có trung bình $\approx 0$, độ lệch chuẩn $\approx 1$ \\
+    5. Lưu sẵn & không phải tính lại cho mỗi thí nghiệm & 18 mảng shape $(6, T, 88)$ \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Còn hai đặc điểm của dữ liệu không được xử lý ở bước tiền xử lý nhưng quan trọng cho mô hình. Các cú ngã được ghi trên tấm đệm ở ba vị trí cố định, nên hồ sơ tĩnh sau khi ngã mang thông tin về nơi người đang nằm; kênh EMA giữ lại một phần thông tin này. Và các chỗ nối giữa hai bản ghi, dù đã bị hiệu frame làm yếu đi, vẫn là nguồn báo động nhầm dễ xảy ra nhất.
