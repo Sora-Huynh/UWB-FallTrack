@@ -112,20 +112,28 @@ main      ← chỉ cập nhật khi xong toàn bộ giai đoạn
    git merge origin/develop
    ```
 4. Xong việc: mở **pull request vào `develop`** và gán người kiểm định (bảng dưới).
-5. Chỉ merge vào `develop` khi người kiểm định đồng ý.
-6. Khi 00–05 đã vào `develop`: cả nhóm chạy lại toàn bộ notebook trên `develop`, rồi mở pull request **`develop` → `main`**.
+5. Người kiểm định chạy lại theo checklist, comment kết quả rồi **Approve**.
+6. **Duy kiểm tra lại lần cuối** và là người merge vào `develop`.
+7. Khi 00–05 đã vào `develop`: cả nhóm chạy lại toàn bộ notebook trên `develop`; Duy mở và merge pull request **`develop` → `main`**.
 
 **Không ai commit hay push trực tiếp lên `main` hoặc `develop`.**
 
 ## Kiểm định chéo
 
-| Bước | Người làm | Người kiểm định |
-|---|---|---|
-| 00 | Duy | Khanh |
-| 01 | Khanh | Duy |
-| 02, 03 | Tuan | Tai |
-| 04 | Tai | Tuan |
-| 05 và `develop` → `main` | Duy | cả nhóm |
+Mỗi pull request qua hai lớp kiểm tra:
+1. **Người kiểm định** (bảng dưới) chạy lại notebook, tự tính lại số liệu, rồi Approve.
+2. **Duy kiểm tra lại lần cuối** (quản lý dự án), rồi merge.
+
+GitHub không cho tác giả tự Approve PR của mình, nên PR của Duy do Khanh Approve.
+
+| Bước | Người làm | Người kiểm định | Kiểm tra cuối và merge |
+|---|---|---|---|
+| 00 | Duy | Khanh | Duy |
+| 01 | Khanh | Duy | Duy |
+| 02, 03 | Tuan | Tai | Duy |
+| 04 | Tai | Tuan | Duy |
+| 05 | Duy | Khanh | Duy |
+| `develop` → `main` | Duy | cả nhóm | Duy |
 
 **Danh sách kiểm định cho mỗi pull request:**
 - [ ] Notebook chạy từ đầu đến cuối với kernel mới (Restart & Run All), không lỗi.
