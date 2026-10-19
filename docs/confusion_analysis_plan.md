@@ -46,12 +46,12 @@ def frame_groups(stream_id: str) -> np.ndarray:    # shape (T,), int16, chỉ s�
 
 ### 01. Điểm "giống ngã" (Khanh)
 - **Điểm:** năng lượng hiệu frame (sau nội suy), làm mượt 0.5 s. Đây là đầu vào tốt nhất hiện có, AUC theo frame là 0.96.
-- **Ngưỡng:** chọn trên **train** sao cho bắt được 90% số frame `fall`, rồi áp dụng nguyên ngưỡng đó cho **val**.
+- **Ngưỡng:** chọn sao cho bắt được 90% số frame `fall`. Để kiểm tra mà không dùng val: chia 13 luồng train thành nhóm (ví dụ bỏ ra một luồng mỗi lần), chọn ngưỡng trên các luồng còn lại rồi áp dụng cho luồng bị bỏ ra.
 - **Đo cho từng nhóm:**
   - tỉ lệ frame vượt ngưỡng;
   - số báo động nhầm mỗi giờ, tính theo đoạn vượt ngưỡng dài ít nhất 0.6 s, gộp các đoạn cách nhau dưới 0.8 s;
   - boxplot điểm của nhóm, đặt cạnh nhóm `fall`.
-- **Kết quả:** bảng xếp hạng các nhóm dễ nhầm nhất, cho train và val riêng.
+- **Kết quả:** bảng xếp hạng các nhóm dễ nhầm nhất trên 13 luồng train, kèm mức dao động giữa các lượt kiểm tra chéo.
 
 ### 02. Chỗ nối (Tuan)
 - Loại nối nào hay vượt ngưỡng (dùng ngưỡng của bước 01); so kênh hiệu frame với kênh EMA τ = 1 s.
@@ -64,7 +64,7 @@ def frame_groups(stream_id: str) -> np.ndarray:    # shape (T,), int16, chỉ s�
 
 ### 04. Đường tắt (Tai)
 - **Vị trí:** từ đặc trưng 88 bin, tính vị trí trung bình của chuyển động trên từng radar; vẽ cú ngã và từng hoạt động trên cùng một hình; xem hoạt động nào diễn ra gần tấm đệm.
-- **Độ mạnh của đường tắt:** huấn luyện một bộ phân loại đơn giản (ví dụ hồi quy logistic) **chỉ dùng vị trí**, so AUC với một bộ **không biết vị trí** (chỉ dùng năng lượng đã gộp theo range). Huấn luyện trên train, đo trên val.
+- **Độ mạnh của đường tắt:** huấn luyện một bộ phân loại đơn giản (ví dụ hồi quy logistic) **chỉ dùng vị trí**, so AUC với một bộ **không biết vị trí** (chỉ dùng năng lượng đã gộp theo range). Huấn luyện và đo bằng kiểm tra chéo theo luồng trên 13 luồng train (mỗi lượt bỏ ra một hoặc vài luồng).
 - **Bộ dữ liệu:** xem `pre_fall` có phân biệt được với sinh hoạt không, khi chỉ dùng kênh hiệu frame.
 
 ### 05. Tổng kết (Duy), sau khi 01–04 đã vào `develop`
@@ -75,7 +75,7 @@ def frame_groups(stream_id: str) -> np.ndarray:    # shape (T,), int16, chỉ s�
 
 ## Nguyên tắc chung
 - `streams_composition.csv` **chỉ dùng để phân tích**, không bao giờ làm đầu vào mô hình (tập test không có file này).
-- Ngưỡng, trọng số và mô hình đơn giản: chọn hoặc huấn luyện trên **train**, kiểm tra trên **val**.
+- **Chỉ dùng 13 luồng train** (quy tắc từ ngày 20/10/2026, xem `docs/train_only_redesign.md`). Ngưỡng, trọng số và mô hình đơn giản được chọn và kiểm tra bằng kiểm tra chéo theo luồng bên trong tập train. **5 luồng val không được dùng** trong giai đoạn này; chúng để dành cho đánh giá cuối.
 - Ghi rõ số lượng của các nhóm ít dữ liệu (ví dụ `Empty` chỉ có 8 đoạn), không kết luận quá đà.
 - Mỗi kiểm chứng ghi theo khuôn **câu hỏi / cách làm / kỳ vọng / kết quả**, giống mục tiền xử lý trong báo cáo.
 - Notebook viết bằng tiếng Việt, dùng đặc trưng đã lưu trong `data/processed/` (`load_features`) khi có thể, để chạy nhanh.
@@ -128,7 +128,8 @@ main      ← chỉ cập nhật khi xong toàn bộ giai đoạn
 - [ ] `streams_composition.csv` không được dùng làm đầu vào mô hình.
 - [ ] Chỉ sửa các file mình phụ trách.
 - [ ] Người kiểm định tự tính lại ít nhất một con số chính bằng cách khác (hoặc đoạn code riêng), và ra cùng kết quả.
-- [ ] Kết luận được nêu kèm giới hạn (nhóm ít dữ liệu, số liệu chỉ trên val, …).
+- [ ] Không dùng luồng val ở bất kỳ đâu.
+- [ ] Kết luận được nêu kèm giới hạn (nhóm ít dữ liệu, mức dao động giữa các luồng, …).
 
 ## Thứ tự thời gian
 1. **Giai đoạn A:** Duy làm bước 00 và merge vào `develop` sớm nhất có thể. Các bạn khác đọc kế hoạch và viết code theo giao diện ở trên.

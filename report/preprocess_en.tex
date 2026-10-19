@@ -4,7 +4,7 @@
 \providecommand{\testq}[2]{\par\medskip\noindent\textbf{Test #1: #2}\par\nopagebreak}
 \providecommand{\testpart}[2]{\par\noindent\hangindent=1.5em\hangafter=0\textit{#1.}~#2\par}
 
-Preprocessing turns the raw radar signal of a stream into a compact array of features that a detection model can use. Each step answers a property of the data that we found during exploration and checked with a statistical test on the published data. Figure~\ref{fig:pipeline} shows the five steps; the rest of this section explains each one in turn: what we observed, how we tested it, what the step does, and what it changes.
+Preprocessing turns the raw radar signal of a stream into a compact array of features that a detection model can use. Each step answers a property of the data that we found during exploration and checked with a controlled analysis. All checks and choices in this section use the \emph{training streams only} (Section~\ref{sec:protocol}): comparisons between methods use all 13 training streams, and detailed checks use the two training streams with the most repeated frames, \texttt{train\_02} and \texttt{train\_04} (Step~1). The validation streams are not used. Figure~\ref{fig:pipeline} shows the five steps; the rest of this section explains each one in turn: what we observed, how we tested it, what the step does, and what it changes.
 
 \begin{figure}[ht]
   \centering
@@ -18,29 +18,38 @@ Throughout, $x_{r,t,b}$ is the value of radar $r$ at frame $t$ and position $b$ 
 % ---------------------------------------------------------------------
 \subsection{Step 1: repeated frames}
 
-\paragraph{Finding.} About 26\% of the frames are \emph{exact copies} of the previous frame: all 368 values are bit-for-bit identical (26.0, 26.3 and 26.4\% for radars 0, 1 and 2 on \texttt{val\_01}). A real radar measurement always contains noise, so two successive measurements cannot be identical. These frames are therefore old measurements written again, not new ones.
+\paragraph{Finding.} About 26\% of the frames are \emph{exact copies} of the previous frame: all 368 values are bit-for-bit identical (24.2--28.0\% per stream and radar over the 13 training streams, mean 26.3\%; Figure~\ref{fig:repstreams}). A real radar measurement always contains noise, so two successive measurements cannot be identical. These frames are therefore old measurements written again, not new ones.
 
-\paragraph{Tests.} The three tests below use the stream \texttt{val\_01}, about 88\,400 frames per radar.
+\paragraph{Choice of the streams for detailed checks.} The copies occur on every training stream at a similar rate, but some streams have more and longer runs of copies (Figure~\ref{fig:repstreams}). We rank the 13 streams on three measures, averaged over the radars: the share of copied frames, the share of frames inside runs of 5 or more copies, and the longest run. The streams with the best mean rank, \texttt{train\_02} (longest runs: 74 frames, 1.06\% of frames in long runs) and \texttt{train\_04} (most copies: 27.8\%), are used for all detailed checks in this section. If the conclusions hold where the copies are worst, they hold on the other streams.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{figures/en/repeat_streams.pdf}
+  \caption{Repeated frames on the 13 training streams. (a) Share of copied frames per stream and radar. (b) Share of frames in runs of 5 or more copies (bars; red: streams chosen for the detailed checks) and longest run (dots). (c) Distribution of run lengths.}
+  \label{fig:repstreams}
+\end{figure}
+
+\paragraph{Tests.} The three tests below use \texttt{train\_02} (85\,923 frames per radar); the main numbers are repeated on \texttt{train\_04}.
 
 \testq{1.1}{is ``identical'' unambiguous?}
 \testpart{How}{For every radar and every pair of consecutive frames $(t-1, t)$ we count how many of the 368 values are exactly equal, $n_t = \#\{b : x_{r,t,b} = x_{r,t-1,b}\}$, and plot the histogram of $n_t$ (Figure~\ref{fig:repeated}a). For the pairs that are not copies, we also compute the smallest non-zero difference $|x_{r,t,b} - x_{r,t-1,b}|$ (radar~0).}
 \testpart{Expected}{If the copies come from a separate mechanism, an old frame written again, $n_t$ splits into two groups with nothing in between. If they were coincidences between noisy measurements, $n_t$ would spread over all values from 0 to 368.}
-\testpart{Result}{Of 265\,260 pairs, 69\,578 share all 368 values. The other 195\,682 share 0 values (191\,690 pairs), 1 value (3\,956) or 2 values (36); no pair shares between 3 and 367. The smallest non-zero difference between real frames is $2.2\times10^{-10}$ (median $8.3\times10^{-6}$). A strict equality test therefore separates the two groups perfectly and needs no tolerance.}
+\testpart{Result}{Of 257\,766 pairs, 68\,129 share all 368 values. The other 189\,637 share 0 values (185\,653 pairs), 1 value (3\,935), 2 values (48) or 3 values (1); \texttt{train\_04} also has a single real pair sharing 3 values. Over all 13 training streams, no real pair shares more than 3 values, and no pair shares between 4 and 367. The smallest non-zero difference between real frames is $5.8\times10^{-11}$ (median $8.1\times10^{-6}$). The gap between 3 and 368 shared values is wide, so a strict equality test separates the two groups and needs no tolerance.}
 
 \testq{1.2}{do the copies follow a pattern?}
 \testpart{How}{For radar~0 we take the indices of the copied frames and compute the gap between two consecutive copies (Figure~\ref{fig:repeated}b). We compare with a simple model: a radar that measures at $f_r$~Hz, recorded on a 50~Hz grid by keeping its newest measurement. On radar~1 we also count runs of consecutive copies.}
 \testpart{Expected}{Under this model the share of copies is $1 - f_r/50$ and the gaps cluster around $50/(50 - f_r)$ frames.}
-\testpart{Result}{Gaps of 2, 3 and 4 frames occur 7\,683, 5\,740 and 6\,076 times, far more than any other gap (1 frame: 642; 5 frames: 883; 8 frames: 751). A share of 26\% gives $f_r \approx 37$~Hz and an expected mean gap of $50/13 \approx 3.85$ frames, consistent with the histogram. Most copies are single frames (22\,434 runs of length 1), but 197 runs last 2 to 25 frames (up to 0.5~s), and in places every other frame is a copy, so the effective rate drops to 25~Hz.}
+\testpart{Result}{Gaps of 2, 3 and 4 frames occur 7\,645, 5\,917 and 5\,224 times, far more than any other gap (1 frame: 965; 5 frames: 864; 8 frames: 837). The share of copies gives $f_r \approx 36.8$~Hz (36.2~Hz on \texttt{train\_04}) and an expected mean gap of about 3.8 frames; the measured mean gap is 3.80 (3.61). Most copies are single frames (21\,558 runs of length 1 on radar~1), but 145 runs last 2 to 74 frames, i.e.\ up to about 1.5~s, and in places every other frame is a copy, so the effective rate drops to 25~Hz.}
 
 \testq{1.3}{are the three radars held at the same time?}
 \testpart{How}{We compare the probability that radars 0 and 1 both copy the same frame with the product of their individual probabilities, and show which frames are copied on each radar during the first 2~s of a fall (Figure~\ref{fig:repeated}c).}
 \testpart{Expected}{If the radars were held independently, the joint probability would equal the product; if they are recorded together, it would be close to the individual probabilities.}
-\testpart{Result}{The joint probability is 0.247, against $0.260 \times 0.263 \approx 0.068$ for independent radars, and the same frames are copied on all three radars. The radars are recorded together and held together, so the copies are a property of the recording system, not of one sensor.}
+\testpart{Result}{The joint probability is 0.248, against $0.264 \times 0.264 \approx 0.070$ for independent radars (\texttt{train\_04}: 0.261 against 0.077; 95--96\% of the frames have the same status on the three radars on every training stream), and the same frames are copied on all three radars. The radars are recorded together and held together, so the copies are a property of the recording system, not of one sensor.}
 
 \begin{figure}[ht]
   \centering
   \includegraphics[width=\linewidth]{figures/en/repeated_frames.pdf}
-  \caption{Repeated frames on \texttt{val\_01}. (a) Number of values shared by consecutive frames; copies share all 368. (b) Spacing between repeated frames. (c) The three radars repeat the same frames.}
+  \caption{Repeated frames on \texttt{train\_02}. (a) Number of values shared by consecutive frames; copies share all 368. (b) Spacing between repeated frames. (c) The three radars repeat the same frames.}
   \label{fig:repeated}
 \end{figure}
 
@@ -54,12 +63,12 @@ Each repeated frame $t$ is replaced, for every radar and position, by linear int
 \]
 Runs of several copies are filled with evenly spaced points on the same line. Real frames are left unchanged.
 
-\paragraph{Effect.} Without interpolation the signal looks like a staircase (Figure~\ref{fig:interp}a). The frame difference used in Step~2 is then exactly zero at every copy, and the next real frame carries two steps of change at once. For a signal that changes by $c$ per frame, the energy of the difference alternates between $0$ and $4c^2$ instead of staying at $c^2$. Around the fall in Figure~\ref{fig:interp}, 27\% of the frames have zero energy before interpolation and none after. On the frame-level AUC of the motion energy (Table~\ref{tab:auc}), interpolation raises the raw frame difference from 0.780 to 0.910 on train and from 0.794 to 0.938 on validation. After 0.5~s smoothing the gain disappears, because averaging also removes the sawtooth; it still matters for models that look at individual frames.
+\paragraph{Effect.} Without interpolation the signal looks like a staircase (Figure~\ref{fig:interp}a). The frame difference used in Step~2 is then exactly zero at every copy, and the next real frame carries two steps of change at once. For a signal that changes by $c$ per frame, the energy of the difference alternates between $0$ and $4c^2$ instead of staying at $c^2$. Around the fall in Figure~\ref{fig:interp}, 29\% of the frames have zero energy before interpolation and none after. On the frame-level AUC of the motion energy over the 13 training streams (Table~\ref{tab:auc}), interpolation raises the raw frame difference from 0.780 to 0.910. After 0.5~s smoothing the gain disappears (0.930 against 0.929), because averaging also removes the sawtooth. Whether interpolation helps a model that looks at individual frames is a hypothesis that remains to be tested at the event level.
 
 \begin{figure}[ht]
   \centering
   \includegraphics[width=0.92\linewidth]{figures/en/interpolation.pdf}
-  \caption{Interpolation on a fall of \texttt{val\_01} (378.0--379.7~s, shaded). (a) One position over 0.6~s. (b, c) Energy of the frame difference of radar~1 before and after interpolation, on the same scale.}
+  \caption{Interpolation on a fall of \texttt{train\_02} (16.12--17.40~s, shaded). (a) One position over the 0.6~s window of the fall with the most copied frames. (b, c) Energy of the frame difference of radar~1 before and after interpolation, on the same scale.}
   \label{fig:interp}
 \end{figure}
 
@@ -92,22 +101,22 @@ so the EMA residual is the frame difference accumulated with a slow leak. When t
 \paragraph{Tests.}
 
 \testq{2.1}{does our EMA match the organisers' one?}
-\testpart{How}{We run our \texttt{remove\_background\_ema} and the organisers' \texttt{subtract\_background} on \texttt{val\_04} with $\tau = 1, 2, 3$~s and take the largest absolute difference over all values.}
+\testpart{How}{We run our \texttt{remove\_background\_ema} and the organisers' \texttt{subtract\_background} on \texttt{train\_02} with $\tau = 1, 2, 3$~s and take the largest absolute difference over all values.}
 \testpart{Result}{The difference is exactly 0.0 for the three time constants: both implementations give identical outputs, so the comparison below also applies to the organisers' baseline.}
 
 \testq{2.2}{how do the two models react to joins and to a person lying still?}
-\testpart{How}{On \texttt{val\_04}, around its first evaluated fall (25.6--26.9~s), we remove the background with the frame difference and with EMA ($\tau = 1$ and 3~s), after interpolation. We show the residual of radar~1 as an image, and the energy $E_t = \sum_{r,b} y_{r,t,b}^2$ smoothed over 0.5~s, each curve divided by its own maximum (Figure~\ref{fig:background}). The times of the joins are read from \texttt{streams\_composition.csv}, which is used for analysis only.}
+\testpart{How}{On \texttt{train\_02}, around its first evaluated fall (16.12--17.40~s), we remove the background with the frame difference and with EMA ($\tau = 1$ and 3~s), after interpolation. We show the residual of radar~1 as an image, and the energy $E_t = \sum_{r,b} y_{r,t,b}^2$ smoothed over 0.5~s, each curve divided by its own maximum (Figure~\ref{fig:background}). The times of the joins are read from \texttt{streams\_composition.csv}, which is used for analysis only. Because one example is not enough, we then repeat the comparison on all 17 evaluated falls of \texttt{train\_02}: for each fall with a join within 8~s, we compare the peak energy around the join with the peak energy of the fall, and measure the energy 1--4~s after the fall relative to the fall peak.}
 \testpart{Expected}{From the step response (Figure~\ref{fig:step}), the EMA should leave a tail of a few seconds after every lasting change of the background, and the frame difference should not.}
 \testpart{Result}{Two situations produce exactly such a lasting change:}
 \begin{itemize}
-  \item \emph{Joins between recordings.} At each join the static background of one recording is replaced by that of another. In \texttt{val\_04}, joins at about 20.6~s and 32.8~s create large EMA residuals over all positions that fade over several seconds. Their energy is even higher than that of the fall itself, so any threshold on the EMA energy that catches the fall also fires at the joins. The frame difference shows only a thin line and almost no energy.
-  \item \emph{Lying still after a fall.} The person now occupies a new position, so the background has changed. The EMA keeps a residual until 30~s, although the annotated fall ends at 26.9~s and the frames that follow are labelled ``not a fall''.
+  \item \emph{Joins between recordings.} At each join the static background of one recording is replaced by that of another. In Figure~\ref{fig:background}, joins at about 12.3~s and 24.4~s create large EMA residuals over all positions that fade over several seconds, while the frame difference shows only a thin line. Over the 17 falls, the join peak exceeds the fall peak in 16 cases with the EMA ($\tau = 1$~s; median ratio 1.74) but in only 1 case with the frame difference (median ratio 0.20). Any threshold on the EMA energy that catches a fall therefore usually also fires at the nearby joins.
+  \item \emph{Lying still after a fall.} The person now occupies a new position, so the background has changed. The EMA keeps a residual for several seconds after the annotated end of the fall, although those frames are labelled ``not a fall''. Over the 17 falls, the energy 1--4~s after the fall is a median 2.1\% of the fall peak with $\tau = 1$~s and 14.1\% with $\tau = 3$~s, against 0.6\% with the frame difference.
 \end{itemize}
 
 \begin{figure}[ht]
   \centering
   \includegraphics[width=0.92\linewidth]{figures/en/background.pdf}
-  \caption{Background removal around the first fall of \texttt{val\_04} (dashed lines) after interpolation. Top three panels: residual of radar~1. Bottom: energy over all radars; dotted lines mark joins between recordings.}
+  \caption{Background removal around the first evaluated fall of \texttt{train\_02} (dashed lines) after interpolation. Top three panels: residual of radar~1. Bottom: energy over all radars; dotted lines mark joins between recordings.}
   \label{fig:background}
 \end{figure}
 
@@ -116,23 +125,23 @@ so the EMA residual is the frame difference accumulated with a slow leak. When t
 \[
   \text{AUC} = P\big(E_i > E_j \,\big|\, \ell_i = 1,\ \ell_j = 0\big),
 \]
-the probability that a random fall frame has a higher energy than a random non-fall frame. This is done on the 13 training and the 5 validation streams.}
+the probability that a random fall frame has a higher energy than a random non-fall frame. This is done on the 13 training streams; the validation streams are not used.}
 \testpart{Expected}{No model is trained: an AUC of 0.5 means the energy says nothing about falls, 1.0 means it separates them perfectly. A higher AUC means the input keeps more information about falls and less about everything else.}
-\testpart{Result}{Table~\ref{tab:auc} and Figure~\ref{fig:aucstreams}. Once smoothed, the frame difference beats every EMA variant on each of the 18 streams, and a longer time constant does worse because the tail is longer. The smallest margin is on \texttt{train\_10} (0.843 against 0.832). Interpolation mainly helps the raw frame difference (Step~1).}
+\testpart{Result}{Table~\ref{tab:auc} and Figure~\ref{fig:aucstreams}. Once smoothed, the frame difference beats every EMA variant on each of the 13 training streams, and a longer time constant does worse because the tail is longer. The smallest margin is on \texttt{train\_10} (0.843 against 0.832). Interpolation mainly helps the raw frame difference (Step~1).}
 
 \begin{table}[ht]
   \centering
   \caption{Frame-level AUC of motion energy. Raw: energy of each frame; smoothed: 0.5~s moving average.}
   \label{tab:auc}
-  \begin{tabularx}{\linewidth}{Ycccc}
+  \begin{tabularx}{\linewidth}{Ycc}
     \toprule
-    Input & Train raw & Train smoothed & Val raw & Val smoothed \\
+    Input (13 training streams) & Raw & Smoothed \\
     \midrule
-    EMA residual, $\tau = 1$~s & 0.879 & 0.889 & 0.903 & 0.915 \\
-    EMA residual, $\tau = 2$~s & -- & 0.873 & -- & 0.908 \\
-    EMA residual, $\tau = 3$~s (organisers) & -- & 0.870 & -- & 0.909 \\
-    Frame difference & 0.780 & 0.930 & 0.794 & 0.961 \\
-    Frame difference + interpolation & \textbf{0.910} & 0.929 & \textbf{0.938} & \textbf{0.962} \\
+    EMA residual, $\tau = 1$~s & 0.879 & 0.889 \\
+    EMA residual, $\tau = 2$~s & -- & 0.873 \\
+    EMA residual, $\tau = 3$~s (organisers) & -- & 0.870 \\
+    Frame difference & 0.780 & \textbf{0.930} \\
+    Frame difference + interpolation & \textbf{0.910} & 0.929 \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -140,7 +149,7 @@ the probability that a random fall frame has a higher energy than a random non-f
 \begin{figure}[ht]
   \centering
   \includegraphics[width=\linewidth]{figures/en/auc_streams.pdf}
-  \caption{Smoothed frame-level AUC of each stream; the dotted line separates the 13 training streams from the 5 validation streams.}
+  \caption{Smoothed frame-level AUC of each of the 13 training streams.}
   \label{fig:aucstreams}
 \end{figure}
 
@@ -154,14 +163,14 @@ the probability that a random fall frame has a higher energy than a random non-f
 \paragraph{Tests.} All tests use the frame difference after interpolation, so only the moving part of the signal. Each one targets an alternative reading of the second half of the frame: (a) more distant range bins, (c) a copy of the first half or a second antenna, (d) an unrelated channel. Only the I/Q reading passes all five.
 
 \testq{3.1}{are values 184--367 more distant bins?}
-\testpart{How}{On \texttt{val\_01}, for each radar and each position $k = 0, \dots, 183$, we average $|y|$ over all frames for value $k$ and for value $k + 184$. This gives two curves of 184 points, the motion profile of each half, and we compute the Pearson correlation between them (Figure~\ref{fig:iq}a).}
+\testpart{How}{On \texttt{train\_02} and \texttt{train\_04}, for each radar and each position $k = 0, \dots, 183$, we average $|y|$ over all frames for value $k$ and for value $k + 184$. This gives two curves of 184 points, the motion profile of each half, and we compute the Pearson correlation between them (Figure~\ref{fig:iq}a).}
 \testpart{Expected}{If the second half held more distant bins, a person close to the radar would light up only the first half and the two curves would differ. If both halves describe the same bins, the curves coincide.}
-\testpart{Result}{The curves overlap over positions 0--182 on all radars, with correlations of 0.63, 0.85 and 0.96. The lower values come from a single spike at position 183 that appears in one half only (and from small differences at positions 0--10 on radar~1). Reading (a) is rejected.}
+\testpart{Result}{The curves overlap over positions 0--182 on all radars, with correlations of 0.66, 0.89 and 0.91 on \texttt{train\_02} (0.64, 0.90 and 0.98 on \texttt{train\_04}). The lower values come from a spike at position 183 that is much larger in one half than in the other. Reading (a) is rejected.}
 
 \testq{3.2}{is the second half a copy, or a second antenna?}
-\testpart{How}{On radar~0 of \texttt{val\_01}, for $k = 4, \dots, 169$, we compute the Pearson correlation over time between $y_k(t)$ and $y_{k+184}(t)$. As a reference we compute the same correlation between neighbouring positions $y_k(t)$ and $y_{k+1}(t)$, which see the same person. We also compare the total energy of the two halves.}
+\testpart{How}{On radar~0 of \texttt{train\_02} and \texttt{train\_04}, for $k = 4, \dots, 169$, we compute the Pearson correlation over time between $y_k(t)$ and $y_{k+184}(t)$. As a reference we compute the same correlation between neighbouring positions $y_k(t)$ and $y_{k+1}(t)$, which see the same person. We also compare the total energy of the two halves.}
 \testpart{Expected}{A copy, or an antenna seeing the same scene with the same phase, would be correlated at least as strongly as neighbouring positions. For I/Q, $I = a\cos\varphi$ and $Q = a\sin\varphi$: when the angle $\varphi$ varies, the two are uncorrelated but carry the same energy.}
-\testpart{Result}{The median correlation is $-0.005$ for $(k, k+184)$ against $0.770$ for neighbours, and the energy ratio of the two halves is 0.953 (Figure~\ref{fig:iqcorr}): the two groups of correlations do not overlap. Reading (c) is rejected. Two unrelated channels would also be uncorrelated, so tests 3.3--3.5 are needed.}
+\testpart{Result}{The median correlation is $-0.003$ for $(k, k+184)$ against $0.767$ for neighbours on \texttt{train\_02} ($-0.007$ against $0.774$ on \texttt{train\_04}), and the energy ratio of the two halves is 0.99 (1.03) (Figure~\ref{fig:iqcorr}): the two groups of correlations do not overlap. Reading (c) is rejected. Two unrelated channels would also be uncorrelated, so tests 3.3--3.5 are needed.}
 
 \begin{figure}[ht]
   \centering
@@ -171,19 +180,19 @@ the probability that a random fall frame has a higher energy than a random non-f
 \end{figure}
 
 \testq{3.3}{does $z = I + jQ$ rotate in a definite direction?}
-\testpart{How}{On \texttt{val\_00}--\texttt{val\_02} we keep the pieces with movement (falls, walking and cleaning, located with the composition file) and cut them into non-overlapping windows of 64 frames (1.28~s). In each window and for each radar we take the bin $k$ with the largest mean amplitude, build $z(t) = y_k(t) + j\,y_{k+184+d}(t)$ for offsets $d = -6, \dots, 6$, multiply by a Hann window and take its Fourier transform. $E_+$ and $E_-$ are the power at positive and negative frequencies, and the asymmetry is $A = (E_+ - E_-)/(E_+ + E_-)$. As a control, $Q$ is replaced by bin $k$ of another radar: real movement at the same time, but not the same hand. In total 3\,591 windows.}
+\testpart{How}{On \texttt{train\_02} and \texttt{train\_04} we keep the pieces with movement (falls, walking and cleaning, located with the composition file) and cut them into non-overlapping windows of 64 frames (1.28~s). In each window and for each radar we take the bin $k$ with the largest mean amplitude, build $z(t) = y_k(t) + j\,y_{k+184+d}(t)$ for offsets $d = -6, \dots, 6$, multiply by a Hann window and take its Fourier transform. $E_+$ and $E_-$ are the power at positive and negative frequencies, and the asymmetry is $A = (E_+ - E_-)/(E_+ + E_-)$. As a control, $Q$ is replaced by bin $k$ of another radar: real movement at the same time, but not the same hand. In total 1\,848 windows.}
 \testpart{Expected}{The spectrum of any pair of unrelated real signals is symmetric, so $|A| \approx 0$. A hand that turns one way puts its power on one side, so $|A|$ is large. If the pairing is right, $|A|$ peaks at $d = 0$.}
-\testpart{Result}{At $d = 0$ the mean $|A|$ is 0.272 and 21.5\% of the windows exceed 0.5; with another radar it is 0.062 and no window exceeds 0.5. The asymmetry falls to 0.25 at $d = \pm 1$, 0.18 at $\pm 2$ and 0.07--0.12 from $\pm 3$ (Figure~\ref{fig:iq}b); neighbouring bins see the same person, which explains the gradual decline. Only the pair $(k, k + 184)$ forms a rotating hand.}
+\testpart{Result}{At $d = 0$ the mean $|A|$ is 0.282 and 22.7\% of the windows exceed 0.5; with another radar it is 0.059 and no window exceeds 0.5. The asymmetry falls to 0.26 at $d = \pm 1$, 0.18--0.19 at $\pm 2$ and 0.07--0.13 from $\pm 3$ (Figure~\ref{fig:iq}b); neighbouring bins see the same person, which explains the gradual decline. Only the pair $(k, k + 184)$ forms a rotating hand.}
 
 \testq{3.4}{do neighbouring bins rotate the same way?}
 \testpart{How}{In the same windows we take the sign of $A$ at bins $k-1$, $k$ and $k+1$ ($d = 0$) and count the windows where the three signs agree.}
 \testpart{Expected}{A person spans several bins, so with I/Q the three should usually turn the same way. With random signs, three agree with probability $2 \times (1/2)^3 = 0.25$.}
-\testpart{Result}{The three signs agree in 70.7\% of the windows. The direction of rotation belongs to the moving person, not to noise in one bin.}
+\testpart{Result}{The three signs agree in 71.4\% of the windows. The direction of rotation belongs to the moving person, not to noise in one bin.}
 
 \testq{3.5}{does the rotation follow the direction of movement?}
-\testpart{How}{On \texttt{val\_01} and \texttt{val\_03}, separately for each radar, the stream is cut into 1~s windows. The \emph{direction of movement} is measured without using the phase: from the energy of the change in each bin, $E_k$, we compute the centroid $c = \sum_k k E_k / \sum_k E_k$ and its velocity in bins per second (negative when the person comes closer). The \emph{rotation} is the mean phase step between consecutive frames, $\arg \sum_{t,k} \overline{z_{t,k}}\, z_{t+1,k}$, after removing the window mean. We keep the 20\% of windows with the most movement (about 350 per radar) and compute the Pearson correlation between velocity and rotation. As a control, $Q$ is shifted by 10~s.}
+\testpart{How}{On \texttt{train\_02} and \texttt{train\_04}, separately for each radar, the stream is cut into 1~s windows. The \emph{direction of movement} is measured without using the phase: from the energy of the change in each bin, $E_k$, we compute the centroid $c = \sum_k k E_k / \sum_k E_k$ and its velocity in bins per second (negative when the person comes closer). The \emph{rotation} is the mean phase step between consecutive frames, $\arg \sum_{t,k} \overline{z_{t,k}}\, z_{t+1,k}$, after removing the window mean. We keep the 20\% of windows with the most movement (about 350 per radar) and compute the Pearson correlation between velocity and rotation. As a control, $Q$ is shifted by 10~s.}
 \testpart{Expected}{With I/Q the hand turns one way when the person approaches and the other way when moving away, so the correlation should be clearly non-zero with the same sign on every radar. Without a phase relation, it should be close to 0.}
-\testpart{Result}{The correlations are $-0.26$, $-0.33$ and $-0.41$ on \texttt{val\_01} and $-0.22$, $-0.30$ and $-0.48$ on \texttt{val\_03}; the control gives values between $-0.06$ and $+0.12$ with no consistent sign (Figure~\ref{fig:iq}c). The sign itself is a convention of the chip; what matters is that it is the same everywhere. The correlation is moderate because the centroid is a crude estimate of position, and because the radars sample at only about 37~Hz: fast movements turn the hand too quickly and appear to rotate backwards, like a wheel in a film. Reading (d) is rejected.}
+\testpart{Result}{The correlations are $-0.22$, $-0.31$ and $-0.36$ on \texttt{train\_02} and $-0.20$, $-0.37$ and $-0.48$ on \texttt{train\_04}; the control gives values between $-0.11$ and $+0.08$ with no consistent sign (Figure~\ref{fig:iq}c). The sign itself is a convention of the chip; what matters is that it is the same everywhere. The correlation is moderate because the centroid is a crude estimate of position, and because the radars sample at only about 37~Hz: fast movements turn the hand too quickly and appear to rotate backwards, like a wheel in a film. Reading (d) is rejected.}
 
 \medskip
 We cannot tell which half is $I$ and which is $Q$; this only flips the sign of the phase and does not affect the amplitude.
@@ -199,28 +208,28 @@ We cannot tell which half is $I$ and which is $Q$; this only flips the sign of t
 \[
   |y_{r,t,k}| = \sqrt{y_{r,t,k}^2 + y_{r,t,k+184}^2}, \qquad k = 0, \dots, 183.
 \]
-The order matters: the background is removed from $I$ and $Q$ separately first, which is the same as removing it from $z$ because the subtraction is linear, and only then the amplitude is taken. Taking the amplitude first would discard movements that only rotate the hand. The total energy is unchanged ($\sum_b y_b^2 = \sum_k |y_k|^2$; on \texttt{val\_04} the sum of squares is $0.1242393$ both before and after).
+The order matters: the background is removed from $I$ and $Q$ separately first, which is the same as removing it from $z$ because the subtraction is linear, and only then the amplitude is taken. Taking the amplitude first would discard movements that only rotate the hand. The total energy is unchanged ($\sum_b y_b^2 = \sum_k |y_k|^2$; on \texttt{train\_02} the sum of squares is $0.53832$ both before and after).
 
-\paragraph{Range bins.} The 184 amplitudes are then trimmed and coarsened (Figure~\ref{fig:crop}). The last bin (183) shows a jump in motion on all three radars that does not match anything in the neighbouring bins, and the first bins (0--3) are irregular; both are most likely edge effects of the radar's own processing. We drop four bins at each end and keep bins 4--179, which loses about 4\% of the range. Neighbouring bins are strongly correlated (0.77 on average, test~2 above), so averaging each pair of neighbours halves the number of bins to 88 at little cost. The figure also shows that motion is strongest in the first 50 bins and decreases with distance.
+\paragraph{Range bins.} The 184 amplitudes are then trimmed and coarsened (Figure~\ref{fig:crop}). The last bin (183) shows a jump in motion on all three radars, 4--6 times the level of bins 176--180 on both streams (bin 182: 1.5--2.1 times), that does not match anything in the neighbouring bins, and the first bins (0--3) are irregular; both are most likely edge effects of the radar's own processing. We drop four bins at each end and keep bins 4--179, which loses about 4\% of the range. Neighbouring bins are strongly correlated (0.77 on average, test~2 above), so averaging each pair of neighbours halves the number of bins to 88 at little cost. The figure also shows that motion is strongest in the first 50 bins and decreases with distance.
 
 \begin{figure}[ht]
   \centering
   \includegraphics[width=\linewidth]{figures/en/range_crop.pdf}
-  \caption{Mean amplitude of the frame difference per range bin on \texttt{val\_01} (logarithmic axis). The shaded edge bins are dropped.}
+  \caption{Mean amplitude of the frame difference per range bin on \texttt{train\_02} (logarithmic axis). The shaded edge bins are dropped.}
   \label{fig:crop}
 \end{figure}
 
 % ---------------------------------------------------------------------
 \subsection{Step 4: log compression and normalisation}
 
-\paragraph{Finding.} Amplitudes span about five orders of magnitude: most lie between $10^{-6}$ and $10^{-4}$, with a long tail up to $10^{-2}$ when a person moves close to a radar (Figure~\ref{fig:lognorm}a). On a linear scale a few large values would dominate whatever the model learns.
+\paragraph{Finding.} Amplitudes span about five orders of magnitude. On \texttt{train\_02} the 1st, 50th and 99th percentiles are $7.3\times10^{-7}$, $1.1\times10^{-5}$ and $2.5\times10^{-4}$, with a long tail up to about $10^{-2}$ when a person moves close to a radar (Figure~\ref{fig:lognorm}a). On a linear scale a few large values would dominate whatever the model learns.
 
-\paragraph{Method.} Each value is compressed with $\log(|y| + \varepsilon)$, where $\varepsilon = 10^{-7}$ is close to the 0.1th percentile of the amplitude and only prevents $\log 0$. Each of the six channels (two background models times three radars) is then standardised with a mean and standard deviation computed on the \emph{training streams only} and applied unchanged to validation and test, so no information leaks from the evaluation data. On the training streams the channel means range from $-11.5$ to $-10.2$ and the standard deviations from 0.75 to 1.33. On the validation stream \texttt{val\_04}, the normalised channels have means between $-0.06$ and $0.28$ and standard deviations between 0.99 and 1.23, with no missing or infinite values (Figure~\ref{fig:lognorm}b).
+\paragraph{Method.} Each value is compressed with $\log(|y| + \varepsilon)$, where $\varepsilon = 10^{-7}$ lies below the 0.1th percentile of the amplitude ($1.4\times10^{-7}$ on \texttt{train\_02}, $1.9\times10^{-7}$ on \texttt{train\_04}) and only prevents $\log 0$. Each of the six channels (two background models times three radars) is then standardised with a mean and standard deviation computed on the \emph{training streams only} and applied unchanged to any other stream, so no information leaks from the evaluation data. On the training streams the channel means range from $-11.5$ to $-10.2$ and the standard deviations from 0.75 to 1.33. On \texttt{train\_02}, the normalised channels have means between $-0.05$ and $0.05$ and standard deviations between 0.98 and 1.03, with no missing or infinite values (Figure~\ref{fig:lognorm}b).
 
 \begin{figure}[ht]
   \centering
   \includegraphics[width=\linewidth]{figures/en/log_norm.pdf}
-  \caption{(a) Distribution of the amplitude of the frame difference on \texttt{val\_01}, on a logarithmic axis. (b) Distribution of the six normalised channels on \texttt{val\_04}.}
+  \caption{(a) Distribution of the amplitude of the frame difference on \texttt{train\_02}, on a logarithmic axis. (b) Distribution of the six normalised channels on \texttt{train\_02}.}
   \label{fig:lognorm}
 \end{figure}
 
@@ -240,10 +249,10 @@ Steps 1--4 are run once by \texttt{scripts/preprocess.py}. For each of the 18 st
     \toprule
     Step & Reason & Evidence \\
     \midrule
-    1. Repeated frames & 26\% of frames are copies; they create zero-energy frames and a sawtooth in the frame difference & copies share 368/368 values, real frames at most 2; raw AUC 0.794 $\to$ 0.938 (val) \\
-    2. Background removal & the static background hides the movement; an EMA leaves a tail after joins and falls & smoothed AUC 0.961 (difference) vs 0.909--0.915 (EMA, val) \\
+    1. Repeated frames & 26\% of frames are copies; they create zero-energy frames and a sawtooth in the frame difference & 24--28\% copies on every training stream; copies share 368/368 values, real frames at most 3; raw AUC 0.780 $\to$ 0.910 (train) \\
+    2. Background removal & the static background hides the movement; an EMA leaves a tail after joins and falls & smoothed AUC 0.930 (difference) vs 0.870--0.889 (EMA, train); join peak above fall peak in 16/17 falls with EMA, 1/17 with the difference \\
     3. I/Q amplitude, range bins & each frame is 184 bins $\times$ (I, Q); edge bins are unreliable; neighbours are redundant & five I/Q tests; correlation 0.77 between neighbours \\
-    4. Log, normalisation & amplitudes span many orders of magnitude; channels differ in scale & normalised validation channels have mean $\approx 0$, std $\approx 1$ \\
+    4. Log, normalisation & amplitudes span many orders of magnitude; channels differ in scale & normalised channels of \texttt{train\_02} have mean $\approx 0$, std $\approx 1$ \\
     5. Cache & avoid recomputing for every experiment & 18 arrays of shape $(6, T, 88)$ \\
     \bottomrule
   \end{tabularx}

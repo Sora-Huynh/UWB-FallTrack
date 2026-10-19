@@ -39,7 +39,7 @@
 
 % =====================================================================
 \begin{abstract}
-We address the ABC 2027 UWB FallTrack challenge: given a continuous, unsegmented stream recorded by three wall-mounted ultra-wideband (UWB) radars, find every fall and estimate when it starts and when it ends. The data are 18 synthetic streams (8.2~h) built by concatenating recordings of simulated falls and activities of daily living made in the LIARA smart apartment, with 478 annotated falls of about 2~s each. Before modelling, we studied the raw signal and found three properties that shape the preprocessing. First, about 26\% of the frames are exact copies of the previous frame, consistent with radars sampling at roughly 37~Hz on a 50~Hz grid; we replace them by linear interpolation, which raises the frame-level AUC of raw motion energy from 0.79 to 0.94 on validation. Second, removing the static background by frame differencing outperforms an exponential moving average, including the organisers' 3~s setting, on every stream (validation AUC 0.96 versus 0.91--0.92), because the moving average leaves a tail of several seconds after a fall and after every join between recordings. Third, five statistical tests indicate that the 368 values of a frame are the in-phase and quadrature components of 184 range bins, not 368 range bins. These steps form the preprocessing on which the detection model will be built. The reference to beat is the organisers' energy baseline, with a mean event F1 of 0.315 on validation.
+We address the ABC 2027 UWB FallTrack challenge: given a continuous, unsegmented stream recorded by three wall-mounted ultra-wideband (UWB) radars, find every fall and estimate when it starts and when it ends. The data are 18 synthetic streams (8.2~h) built by concatenating recordings of simulated falls and activities of daily living made in the LIARA smart apartment, with 478 annotated falls of about 2~s each. Before modelling, we studied the raw signal and found three properties that shape the preprocessing. First, about 26\% of the frames are exact copies of the previous frame, consistent with radars sampling at roughly 37~Hz on a 50~Hz grid; we replace them by linear interpolation, which raises the frame-level AUC of raw motion energy from 0.78 to 0.91 on the training streams. Second, removing the static background by frame differencing outperforms an exponential moving average, including the organisers' 3~s setting, on every training stream (AUC 0.93 versus 0.87--0.89), because the moving average leaves a tail of several seconds after a fall and after every join between recordings. Third, five statistical tests indicate that the 368 values of a frame are the in-phase and quadrature components of 184 range bins, not 368 range bins. All of these choices were made on the training streams only; the validation streams are kept for the final evaluation. These steps form the preprocessing on which the detection model will be built. The reference to beat is the organisers' energy baseline, with a mean event F1 of 0.315 on validation.
 \end{abstract}
 
 % =====================================================================
@@ -80,11 +80,11 @@ The model takes a full stream $X$ and returns a list of predicted falls, each wi
   \item \textbf{Find every fall.} High recall over the evaluable falls of a stream.
   \item \textbf{Raise few false alarms.} Daily activities, segment joins and the person lying still after a fall must not be reported as falls.
   \item \textbf{Localise the fall in time.} A detection counts only if its temporal intersection over union (tIoU) with the true interval is high enough. Performance is summarised by the event-level F1 score averaged over tIoU thresholds 0.1, 0.3 and 0.5. Since a fall lasts only about 2~s, reaching tIoU~0.5 requires boundaries accurate to a few tenths of a second.
-  \item \textbf{Give useful confidence scores,} so that predictions can be ranked and a threshold can be chosen on validation.
+  \item \textbf{Give useful confidence scores,} so that predictions can be ranked and a threshold can be chosen on the training streams.
   \item \textbf{Generalise to new subjects,} since the test set uses people not seen in training.
 \end{enumerate}
 
-Two organiser baselines give the reference point on validation, with low-quality and flagged falls ignored as on the official test:
+Two organiser baselines give the reference point, as published by the organisers on the validation streams, with low-quality and flagged falls ignored as on the official test:
 
 \begin{center}
 \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}Xcccc}
@@ -129,6 +129,14 @@ The organisers built continuous streams by concatenating pieces of the source re
 \end{center}
 
 A fall is \emph{flagged} when it is marked low quality (radar response below a residual threshold, mostly fall dataset~3) or as needing review. Flagged falls remain in the streams, but the official evaluation ignores them. The four fall types and the three fall datasets are equally represented. The test streams and their labels are withheld.
+
+\subsection{Data usage protocol}\label{sec:protocol}
+
+To keep the validation streams an independent estimate of performance, we follow one rule: \textbf{every design choice is made on the 13 training streams only}. This covers which preprocessing steps to use, their parameters, the normalisation statistics and, later, model selection and thresholds. The 5 validation streams are not used to choose or tune anything; they are kept for the final evaluation.
+
+Comparisons between methods use all 13 training streams. Detailed checks use the two training streams where repeated frames are worst, \texttt{train\_02} (longest runs of copies) and \texttt{train\_04} (most copies), chosen by ranking the 13 training streams on three repetition measures (Section~\ref{sec:preprocess}, Figure~\ref{fig:repstreams}): if the conclusions hold there, they hold on the other streams. Both are full streams with 17 and 16 evaluated falls covering the four fall types, the three fall datasets and all 15 daily activities. Earlier versions of these checks were run on validation streams; the record of the change is in \texttt{docs/train\_only\_redesign.md}. No preprocessing choice changed.
+
+The only validation numbers in this report are the organisers' baseline scores in Section~2, which are their published results and serve as an external reference.
 
 \subsection{Files used}
 
