@@ -1,0 +1,136 @@
+# Giai đoạn 2: Phân tích nhầm lẫn (confusion analysis)
+
+**Câu hỏi trung tâm:** cái gì trong dữ liệu trông giống một cú ngã, và mô hình có thể học nhầm điều gì?
+
+Kết quả của giai đoạn này quyết định cách lấy mẫu khi huấn luyện, cách hậu xử lý, và có dùng thông tin vị trí hay không.
+
+- Notebook: `notebooks/confusion_analysis/`
+- Code dùng chung: `src/uwb_falltrack/`
+
+## Phân công
+
+| Thành viên | Bước | Branch | File phụ trách |
+|---|---|---|---|
+| Duy Huynh Huu | 00. Gán nhóm cho từng frame; 05. Tổng kết | `duy/frame-groups` | `src/uwb_falltrack/analysis.py`, `00_frame_groups.ipynb`, `05_summary.ipynb` |
+| Khanh An Vuong Quoc | 01. Điểm "giống ngã" và báo động nhầm theo nhóm | `khanh/fall-likeness` | `01_fall_likeness.ipynb` |
+| Tuan Ho Nguyen Anh | 02. Chỗ nối giữa các bản ghi; 03. So sánh trực quan | `tuan/joins-visual` | `02_joins.ipynb`, `03_visual_comparison.ipynb` |
+| Tai Nguyen Thanh | 04. Đường tắt vị trí và đường tắt bộ dữ liệu | `tai/shortcuts` | `04_shortcuts.ipynb` |
+
+Mỗi người **chỉ sửa file mình phụ trách**, để tránh xung đột khi merge.
+- Hàm dùng lại được ở bước sau: đặt trong file riêng `src/uwb_falltrack/analysis_<chủ đề>.py`. Ví dụ Khanh dùng `analysis_scores.py`.
+- Muốn sửa `analysis.py` của Duy: nhắn Duy hoặc mở issue, không sửa trực tiếp.
+
+## Nội dung từng bước
+
+### 00. Gán nhóm cho từng frame (Duy), làm trước tiên
+Dựa vào `streams_composition.csv` và `streams_events.csv`, gán mỗi frame của 18 luồng vào đúng một nhóm.
+
+**Giao diện cố định**, để các bạn khác viết code trước khi bước 00 xong:
+
+```python
+# src/uwb_falltrack/analysis.py
+GROUPS: list[str]                                  # tên các nhóm, theo thứ tự chỉ số
+def frame_groups(stream_id: str) -> np.ndarray:    # shape (T,), int16, chỉ số vào GROUPS
+```
+
+**Các nhóm.** Khi một frame thuộc nhiều nhóm, nhóm đứng trước trong danh sách được ưu tiên.
+
+1. `fall`: trong một cú ngã được đánh giá.
+2. `fall_flagged`: trong một cú ngã bị gắn cờ (`quality = low`, `needs_review` hoặc `ignore`).
+3. `join_adl_adl`, `join_adl_fall`, `join_fall_adl`, `join_other`: trong khoảng ±1 s quanh một chỗ nối. Chỗ nối là `t_start` của mỗi đoạn, trừ đoạn đầu tiên; hai đoạn liền nhau chồng lên nhau 0.2 s.
+4. `pre_fall`: trong đoạn té ngã, trước cú ngã.
+5. `post_fall`: trong đoạn té ngã, sau cú ngã (người nằm trên sàn).
+6. Nhãn hoạt động của đoạn: 15 hoạt động sinh hoạt, `Autre`, `Empty`.
+
+**Kiểm tra:** số frame của mọi nhóm cộng lại đúng bằng T; bảng số phút theo nhóm cho train và val.
+
+### 01. Điểm "giống ngã" (Khanh)
+- **Điểm:** năng lượng hiệu frame (sau nội suy), làm mượt 0.5 s. Đây là đầu vào tốt nhất hiện có, AUC theo frame là 0.96.
+- **Ngưỡng:** chọn trên **train** sao cho bắt được 90% số frame `fall`, rồi áp dụng nguyên ngưỡng đó cho **val**.
+- **Đo cho từng nhóm:**
+  - tỉ lệ frame vượt ngưỡng;
+  - số báo động nhầm mỗi giờ, tính theo đoạn vượt ngưỡng dài ít nhất 0.6 s, gộp các đoạn cách nhau dưới 0.8 s;
+  - boxplot điểm của nhóm, đặt cạnh nhóm `fall`.
+- **Kết quả:** bảng xếp hạng các nhóm dễ nhầm nhất, cho train và val riêng.
+
+### 02. Chỗ nối (Tuan)
+- Loại nối nào hay vượt ngưỡng (dùng ngưỡng của bước 01); so kênh hiệu frame với kênh EMA τ = 1 s.
+- Chỗ nối cách cú ngã 3–10 s có làm lệch biên của đoạn vượt ngưỡng không.
+- **Kết quả:** có cần xử lý riêng chỗ nối không, và đề xuất cách xử lý (một đặc trưng, hoặc một luật ở bước hậu xử lý).
+
+### 03. So sánh trực quan (Tuan)
+- Lấy vài đoạn dễ nhầm nhất (từ bước 01) và vài cú ngã thật, vẽ heatmap đặc trưng `(6, T, 88)` cạnh nhau.
+- Mô tả điểm khác nhau: thời lượng, độ trải rộng theo range bin, nền có thay đổi sau sự kiện không.
+
+### 04. Đường tắt (Tai)
+- **Vị trí:** từ đặc trưng 88 bin, tính vị trí trung bình của chuyển động trên từng radar; vẽ cú ngã và từng hoạt động trên cùng một hình; xem hoạt động nào diễn ra gần tấm đệm.
+- **Độ mạnh của đường tắt:** huấn luyện một bộ phân loại đơn giản (ví dụ hồi quy logistic) **chỉ dùng vị trí**, so AUC với một bộ **không biết vị trí** (chỉ dùng năng lượng đã gộp theo range). Huấn luyện trên train, đo trên val.
+- **Bộ dữ liệu:** xem `pre_fall` có phân biệt được với sinh hoạt không, khi chỉ dùng kênh hiệu frame.
+
+### 05. Tổng kết (Duy), sau khi 01–04 đã vào `develop`
+- Danh sách nhóm cần lấy mẫu nhiều khi huấn luyện, kèm trọng số đề xuất.
+- Quyết định về chỗ nối.
+- Quyết định về vị trí: (a) chấp nhận đường tắt, hay (b) mô hình chính không phụ thuộc vị trí.
+- Mẫu bảng "báo động nhầm theo nhóm" để dùng lại khi đánh giá mô hình.
+
+## Nguyên tắc chung
+- `streams_composition.csv` **chỉ dùng để phân tích**, không bao giờ làm đầu vào mô hình (tập test không có file này).
+- Ngưỡng, trọng số và mô hình đơn giản: chọn hoặc huấn luyện trên **train**, kiểm tra trên **val**.
+- Ghi rõ số lượng của các nhóm ít dữ liệu (ví dụ `Empty` chỉ có 8 đoạn), không kết luận quá đà.
+- Mỗi kiểm chứng ghi theo khuôn **câu hỏi / cách làm / kỳ vọng / kết quả**, giống mục tiền xử lý trong báo cáo.
+- Notebook viết bằng tiếng Việt, dùng đặc trưng đã lưu trong `data/processed/` (`load_features`) khi có thể, để chạy nhanh.
+
+## Quy trình git
+
+```
+main      ← chỉ cập nhật khi xong toàn bộ giai đoạn
+  └─ develop   ← nơi gộp công việc của cả nhóm
+       ├─ duy/frame-groups
+       ├─ khanh/fall-likeness
+       ├─ tuan/joins-visual
+       └─ tai/shortcuts
+```
+
+1. Lấy branch của mình:
+   ```bash
+   git fetch origin
+   git switch <tên-branch>
+   ```
+2. Làm việc, commit thường xuyên, push lên branch của mình:
+   ```bash
+   git push origin <tên-branch>
+   ```
+3. Cập nhật từ `develop` khi có phần mới được merge (nhất là sau khi bước 00 vào `develop`):
+   ```bash
+   git fetch origin
+   git merge origin/develop
+   ```
+4. Xong việc: mở **pull request vào `develop`** và gán người kiểm định (bảng dưới).
+5. Chỉ merge vào `develop` khi người kiểm định đồng ý.
+6. Khi 00–05 đã vào `develop`: cả nhóm chạy lại toàn bộ notebook trên `develop`, rồi mở pull request **`develop` → `main`**.
+
+**Không ai commit hay push trực tiếp lên `main` hoặc `develop`.**
+
+## Kiểm định chéo
+
+| Bước | Người làm | Người kiểm định |
+|---|---|---|
+| 00 | Duy | Khanh |
+| 01 | Khanh | Duy |
+| 02, 03 | Tuan | Tai |
+| 04 | Tai | Tuan |
+| 05 và `develop` → `main` | Duy | cả nhóm |
+
+**Danh sách kiểm định cho mỗi pull request:**
+- [ ] Notebook chạy từ đầu đến cuối với kernel mới (Restart & Run All), không lỗi.
+- [ ] Mọi con số viết trong markdown khớp với output.
+- [ ] Ngưỡng, trọng số và mô hình chỉ được chọn hoặc huấn luyện trên train.
+- [ ] `streams_composition.csv` không được dùng làm đầu vào mô hình.
+- [ ] Chỉ sửa các file mình phụ trách.
+- [ ] Người kiểm định tự tính lại ít nhất một con số chính bằng cách khác (hoặc đoạn code riêng), và ra cùng kết quả.
+- [ ] Kết luận được nêu kèm giới hạn (nhóm ít dữ liệu, số liệu chỉ trên val, …).
+
+## Thứ tự thời gian
+1. **Giai đoạn A:** Duy làm bước 00 và merge vào `develop` sớm nhất có thể. Các bạn khác đọc kế hoạch và viết code theo giao diện ở trên.
+2. **Giai đoạn B:** 01, 02–03, 04 làm song song. Bước 02 dùng ngưỡng của bước 01: Tuan có thể tạm dùng ngưỡng tự chọn, rồi cập nhật sau khi 01 vào `develop`.
+3. **Giai đoạn C:** Duy làm bước 05; cả nhóm kiểm định; merge `develop` → `main`.

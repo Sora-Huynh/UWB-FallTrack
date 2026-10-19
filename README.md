@@ -97,6 +97,7 @@ Current choice: frame difference (main) and EMA τ = 1 s (posture change), both 
 | Data loading, submission I/O, split-aware evaluator | done |
 | Preprocessing: repeated-frame interpolation, background removal | done |
 | Preprocessing: I/Q amplitude, range pooling, log + normalisation, cached features | done |
+| Confusion analysis: what looks like a fall (plan and assignment: `docs/confusion_analysis_plan.md`) | in progress |
 | Windowing, post-processing (frame scores → events), first event-level score | to do |
 | Model training and prediction | to do |
 
