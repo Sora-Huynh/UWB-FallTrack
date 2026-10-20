@@ -37,12 +37,19 @@ def frame_groups(stream_id: str) -> np.ndarray:    # shape (T,), int16, chỉ s�
 
 1. `fall`: trong một cú ngã được đánh giá.
 2. `fall_flagged`: trong một cú ngã bị gắn cờ (`quality = low`, `needs_review` hoặc `ignore`).
-3. `join_adl_adl`, `join_adl_fall`, `join_fall_adl`, `join_other`: trong khoảng ±1 s quanh một chỗ nối. Chỗ nối là `t_start` của mỗi đoạn, trừ đoạn đầu tiên; hai đoạn liền nhau chồng lên nhau 0.2 s.
+3. `join_adl_adl`, `join_adl_fall`, `join_fall_adl`, `join_fall_fall`, `join_other`: trong khoảng ±1 s quanh tâm một chỗ nối. Tâm chỗ nối là trung điểm vùng chồng giữa hai đoạn liền nhau (thường 0.2 s; trên 13 luồng train có 19 chỗ 0 s). `join_other`: có đoạn `Autre`/`Empty`. (`join_fall_fall` được thêm khi làm bước 00: 13 luồng train có 64 chỗ nối giữa hai đoạn té ngã.)
 4. `pre_fall`: trong đoạn té ngã, trước cú ngã.
 5. `post_fall`: trong đoạn té ngã, sau cú ngã (người nằm trên sàn).
 6. Nhãn hoạt động của đoạn: 15 hoạt động sinh hoạt, `Autre`, `Empty`.
 
-**Kiểm tra:** số frame của mọi nhóm cộng lại đúng bằng T; bảng số phút theo nhóm cho train và val.
+**Kiểm tra:** số frame của mọi nhóm cộng lại đúng bằng T; bảng số phút theo nhóm trên 13 luồng train.
+
+**Đã xong** (`notebooks/confusion_analysis/00_frame_groups.ipynb`). Lưu ý cho các bước sau:
+- Có 26 nhóm. Nhóm `fall` trùng khớp từng frame với `frame_labels` của các cú ngã được đánh giá.
+- Khi tính số liệu cho cú ngã và khi huấn luyện: **bỏ qua frame `fall_flagged`**, đừng coi là "không ngã".
+- Chỉ dùng 13 luồng train: `frame_groups` và `joins` báo lỗi nếu gọi với luồng val.
+- 41 cú ngã train có lề trước dưới 1 s (19 cú bắt đầu đúng tại chỗ nối không chuyển trộn); tất cả đều `needs_review`. Cả 186 cú ngã được đánh giá đều cách chỗ nối ít nhất 1 s.
+- Nhóm ít đoạn trên train: `Empty` (6 đoạn), `Autre` (12), `Laver_mains`, `Boire`, `Prendre_medicaments`, `Marcher` (35–42 đoạn).
 
 ### 01. Điểm "giống ngã" (Khanh)
 - **Điểm:** năng lượng hiệu frame (sau nội suy), làm mượt 0.5 s. Đây là đầu vào tốt nhất hiện có, AUC theo frame là 0.96.
@@ -106,20 +113,28 @@ main      ← chỉ cập nhật khi xong toàn bộ giai đoạn
    git merge origin/develop
    ```
 4. Xong việc: mở **pull request vào `develop`** và gán người kiểm định (bảng dưới).
-5. Chỉ merge vào `develop` khi người kiểm định đồng ý.
-6. Khi 00–05 đã vào `develop`: cả nhóm chạy lại toàn bộ notebook trên `develop`, rồi mở pull request **`develop` → `main`**.
+5. Người kiểm định chạy lại theo checklist, comment kết quả rồi **Approve**.
+6. **Duy kiểm tra lại lần cuối** và là người merge vào `develop`.
+7. Khi 00–05 đã vào `develop`: cả nhóm chạy lại toàn bộ notebook trên `develop`; Duy mở và merge pull request **`develop` → `main`**.
 
 **Không ai commit hay push trực tiếp lên `main` hoặc `develop`.**
 
 ## Kiểm định chéo
 
-| Bước | Người làm | Người kiểm định |
-|---|---|---|
-| 00 | Duy | Khanh |
-| 01 | Khanh | Duy |
-| 02, 03 | Tuan | Tai |
-| 04 | Tai | Tuan |
-| 05 và `develop` → `main` | Duy | cả nhóm |
+Mỗi pull request qua hai lớp kiểm tra:
+1. **Người kiểm định** (bảng dưới) chạy lại notebook, tự tính lại số liệu, rồi Approve.
+2. **Duy kiểm tra lại lần cuối** (quản lý dự án), rồi merge.
+
+GitHub không cho tác giả tự Approve PR của mình, nên PR của Duy do Khanh Approve.
+
+| Bước | Người làm | Người kiểm định | Kiểm tra cuối và merge |
+|---|---|---|---|
+| 00 | Duy | Khanh | Duy |
+| 01 | Khanh | Duy | Duy |
+| 02, 03 | Tuan | Tai | Duy |
+| 04 | Tai | Tuan | Duy |
+| 05 | Duy | Khanh | Duy |
+| `develop` → `main` | Duy | cả nhóm | Duy |
 
 **Danh sách kiểm định cho mỗi pull request:**
 - [ ] Notebook chạy từ đầu đến cuối với kernel mới (Restart & Run All), không lỗi.
