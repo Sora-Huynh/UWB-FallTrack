@@ -12,7 +12,7 @@ Tiền xử lý biến tín hiệu radar thô của một luồng thành một m
   \label{fig:pipeline}
 \end{figure}
 
-Trong toàn mục, $x_{r,t,b}$ là giá trị của radar $r$ tại frame $t$ và vị trí $b$ trong frame.
+Trong toàn mục, $x_{r,t,b}$ là giá trị thứ $b$ ($b = 0, \dots, 367$) của frame $t$ ở radar $r$.
 
 % ---------------------------------------------------------------------
 \subsection{Bước 1: frame lặp}\label{sec:step1}
@@ -30,9 +30,9 @@ Trong toàn mục, $x_{r,t,b}$ là giá trị của radar $r$ tại frame $t$ v�
 
 \paragraph{Bằng chứng chính} (Phụ lục~\ref{app:step1}).
 \begin{itemize}
-  \item \emph{Hai nhóm tách biệt.} Hai frame liền nhau hoặc trùng đủ 368 giá trị (bản sao), hoặc trùng nhiều nhất 3 giá trị (frame thật); trên 13 luồng train, không cặp nào trùng từ 4 đến 367 giá trị (Hình~\ref{fig:repeated}a). Vì vậy phép so sánh bằng tuyệt đối tách được hai nhóm mà không cần ngưỡng dung sai.
+  \item \emph{Hai nhóm tách biệt.} Hai frame liền nhau hoặc trùng đủ 368 giá trị (bản sao), hoặc trùng nhiều nhất 3 giá trị (frame thật); trên 13 luồng train, không cặp nào trùng từ 4 đến 367 giá trị (Hình~\ref{fig:repeated}a). Vì vậy trên các luồng này, phép so sánh bằng tuyệt đối là đủ để tách hai nhóm; không cần ngưỡng dung sai.
   \item \emph{Có quy luật.} Khoảng cách giữa hai bản sao tập trung ở 2--4 frame (Hình~\ref{fig:repeated}b). Điều này khớp với một radar đo ở khoảng 37~Hz và được ghi lên lưới 50~Hz bằng cách giữ phép đo mới nhất: mô hình này dự đoán khoảng cách trung bình khoảng 3.8 frame, còn đo được là 3.80 trên \texttt{train\_02} (3.61 trên \texttt{train\_04}). Phần lớn bản sao chỉ dài một frame, nhưng có chuỗi dài tới 74 frame (khoảng 1.5~giây).
-  \item \emph{Ba radar cùng lúc.} Radar 0 và 1 cùng sao chép một frame với xác suất 0.248, so với 0.070 nếu chúng độc lập (Hình~\ref{fig:repeated}c). Vì vậy bản sao là đặc tính của hệ thống ghi chứ không phải của riêng một cảm biến.
+  \item \emph{Ba radar cùng lúc.} Radar 0 và 1 cùng lặp một frame với xác suất 0.248, so với 0.070 nếu chúng độc lập (Hình~\ref{fig:repeated}c). Vì vậy bản sao là đặc tính của hệ thống ghi chứ không phải của riêng một cảm biến.
 \end{itemize}
 
 \begin{figure}[ht]
@@ -46,7 +46,7 @@ Trong toàn mục, $x_{r,t,b}$ là giá trị của radar $r$ tại frame $t$ v�
 \[
   \text{rep}_{r,t} = \bigwedge_{b=0}^{367} \big[x_{r,t,b} = x_{r,t-1,b}\big], \qquad \text{rep}_{r,0} = \text{sai}.
 \]
-Mỗi frame lặp $t$ được thay, cho từng radar và từng vị trí, bằng nội suy tuyến tính giữa frame thật gần nhất phía trước ($a$) và phía sau ($c$):
+Mỗi frame lặp $t$ được thay, cho từng radar và từng giá trị, bằng nội suy tuyến tính giữa frame thật gần nhất phía trước ($a$) và phía sau ($c$):
 \[
   \hat x_{r,t,b} = x_{r,a,b} + \frac{t-a}{c-a}\,\big(x_{r,c,b} - x_{r,a,b}\big).
 \]
@@ -57,7 +57,7 @@ Một chuỗi nhiều bản sao liên tiếp được lấp bằng các điểm 
 \begin{figure}[ht]
   \centering
   \includegraphics[width=0.92\linewidth]{figures/vi/interpolation.pdf}
-  \caption{Nội suy quanh một cú ngã của \texttt{train\_02} (16.12--17.40~giây, vùng tô). (a) Một vị trí trong cửa sổ 0.6~giây của cú ngã có nhiều frame lặp nhất. (b, c) Năng lượng hiệu frame của radar~1 trước và sau nội suy, cùng thang đo.}
+  \caption{Nội suy quanh một cú ngã của \texttt{train\_02} (16.12--17.40~giây, vùng tô). (a) Một giá trị của frame trong cửa sổ 0.6~giây của cú ngã có nhiều frame lặp nhất. (b, c) Năng lượng hiệu frame của radar~1 trước và sau nội suy, cùng thang đo.}
   \label{fig:interp}
 \end{figure}
 
@@ -98,7 +98,7 @@ nghĩa là phần dư EMA chính là hiệu frame được cộng dồn và rò 
 
 \paragraph{Bằng chứng chính: xếp hạng theo frame.} Để so sánh các đầu vào mà không cần huấn luyện mô hình, chúng tôi lấy năng lượng chuyển động $E_t = \sum_{r,b} y_{r,t,b}^2$ của từng frame, ở dạng thô hoặc làm mượt bằng trung bình trượt 0.5~giây, và xem nó xếp các frame thuộc cú ngã được đánh giá lên trên các frame khác tốt đến đâu (frame nằm trong cú ngã bị gắn cờ được loại ra, giống cách chấm điểm chính thức). Hai thước đo được tính trên 13 luồng train gộp lại: diện tích dưới đường ROC (AUC), tức xác suất một frame ngã ngẫu nhiên có năng lượng cao hơn một frame không ngã ngẫu nhiên, và độ chính xác trung bình (AP, diện tích dưới đường precision--recall), nhạy hơn với báo động nhầm trong số rất nhiều frame không ngã: chỉ 1.6\% số frame được chấm thuộc cú ngã, và đó cũng là AP của một điểm số ngẫu nhiên.
 
-Các thước đo này chỉ mô tả cách một điểm số tự thiết kế, năng lượng chuyển động, xếp hạng từng frame. Chúng là cách so sánh đầu vào rẻ và không cần mô hình, nhưng không phải bằng chứng rằng một bộ phát hiện xây trên các đầu vào đó sẽ tìm và định vị cú ngã tốt hơn; điều đó cần đánh giá ở mức sự kiện, dự kiến làm cùng bộ phát hiện đầu tiên (mục~\ref{sec:discussion}). Với lưu ý đó, hiệu frame sau làm mượt xếp hạng frame ngã tốt hơn mọi biến thể EMA (Bảng~\ref{tab:auc}), trên từng luồng trong 13 luồng train (Hình~\ref{fig:aucstreams}; khoảng cách nhỏ nhất ở \texttt{train\_10}, 0.843 so với 0.832). Hằng số thời gian càng dài thì càng kém, phù hợp với cái đuôi dài hơn. AP cho cùng thứ tự. AP cũng thấp với mọi đầu vào (cao nhất 0.21, so với 0.016 của điểm số ngẫu nhiên): riêng năng lượng xếp nhiều frame không ngã lên trên frame ngã, nên còn xa mới thành một bộ phát hiện dùng được.
+Các thước đo này chỉ mô tả cách một điểm số tự thiết kế, năng lượng chuyển động, xếp hạng từng frame. Chúng là cách so sánh đầu vào rẻ và không cần mô hình, nhưng không phải bằng chứng rằng một bộ phát hiện xây trên các đầu vào đó sẽ tìm và định vị cú ngã tốt hơn; điều đó cần đánh giá ở mức sự kiện, dự kiến làm cùng bộ phát hiện đầu tiên (mục~\ref{sec:discussion}). Với lưu ý đó, hiệu frame sau làm mượt xếp hạng frame ngã tốt hơn mọi biến thể EMA (Bảng~\ref{tab:auc}), trên từng luồng trong 13 luồng train (Hình~\ref{fig:aucstreams}; khoảng cách nhỏ nhất ở \texttt{train\_10}, 0.843 so với 0.832). Hằng số thời gian càng dài thì càng kém, phù hợp với cái đuôi dài hơn. Sau khi làm mượt, AP cũng xếp hiệu frame trên mọi biến thể EMA. AP thấp với mọi đầu vào (cao nhất 0.21, so với 0.016 của điểm số ngẫu nhiên): riêng năng lượng xếp nhiều frame không ngã lên trên frame ngã, nên tự nó chưa đủ để làm một bộ phát hiện.
 
 \begin{table}[ht]
   \centering
@@ -131,12 +131,12 @@ Các thước đo này chỉ mô tả cách một điểm số tự thiết kế
 % ---------------------------------------------------------------------
 \subsection{Bước 3: từ cặp giá trị sang biên độ theo range bin}\label{sec:step3}
 
-\paragraph{Phát hiện.} README của ban tổ chức mô tả mỗi frame có 368 range bin~\cite{abc2027}, và mã của họ coi frame là một vector phẳng 368 giá trị. Các phân tích của chúng tôi phù hợp với một cách sắp xếp khác: 184 range bin, mỗi bin có hai giá trị, giá trị $k$ là thành phần đồng pha $I$ và giá trị $k+184$ là thành phần vuông pha $Q$ của cùng bin $k$. Đây là một \emph{suy luận từ thực nghiệm}: gói dữ liệu không có tài liệu mô tả định dạng nào xác nhận điều này. Theo giả thuyết này, hai giá trị tạo thành số phức $z = I + jQ$, có thể hình dung như một cây kim quay: độ dài $|z|$ là độ mạnh của phản xạ, góc của kim là pha. Vì bước sóng của radar chỉ vài centimet, một chuyển động nhỏ làm pha thay đổi nhiều hơn hẳn biên độ, nên chuyển động chủ yếu hiện ra ở góc quay.
+\paragraph{Phát hiện.} README của ban tổ chức mô tả mỗi frame có 368 range bin~\cite{abc2027}, và mã của họ coi frame là một vector phẳng 368 giá trị. Các phân tích của chúng tôi phù hợp với một cách sắp xếp khác: 184 range bin, mỗi bin có hai giá trị, giá trị $k$ là thành phần đồng pha $I$ và giá trị $k+184$ là thành phần vuông pha $Q$ của cùng bin $k$. Đây là một \emph{suy luận từ thực nghiệm}: gói dữ liệu không có tài liệu mô tả định dạng nào xác nhận điều này. Theo giả thuyết này, hai giá trị tạo thành số phức $z = I + jQ$, có thể hình dung như một cây kim quay: độ dài $|z|$ là độ mạnh của phản xạ, góc của kim là pha. Vì bước sóng của radar cỡ vài centimet, một chuyển động nhỏ được kỳ vọng làm pha thay đổi nhiều hơn biên độ, nên chuyển động sẽ chủ yếu hiện ra ở góc quay.
 
 \paragraph{Bằng chứng chính} (Phụ lục~\ref{app:step3}). Năm phép phân tích trên hiệu frame của \texttt{train\_02} và \texttt{train\_04} so cách hiểu I/Q với ba cách hiểu khác về nửa sau của frame: các range bin xa hơn, bản sao của nửa đầu, và một kênh không liên quan. Kết quả đều phù hợp với cách hiểu I/Q, và mỗi kết quả khó giải thích theo ít nhất một cách hiểu còn lại:
 \begin{itemize}
-  \item hai nửa có cùng hồ sơ chuyển động trên các vị trí 0--182 (tương quan 0.64--0.98 tuỳ radar; Hình~\ref{fig:iq}a), không ủng hộ cách hiểu ``bin xa hơn'';
-  \item giá trị $k$ và $k+184$ không tương quan theo thời gian (trung vị $-0.003$) nhưng có cùng năng lượng (tỉ lệ 0.99), trong khi hai vị trí cạnh nhau tương quan (trung vị 0.77), không ủng hộ cách hiểu ``bản sao'';
+  \item hai nửa có cùng hồ sơ chuyển động (mức chuyển động trung bình theo từng chỉ số) trên các chỉ số 0--182 (tương quan 0.64--0.98 tuỳ radar; Hình~\ref{fig:iq}a), không ủng hộ cách hiểu ``bin xa hơn'';
+  \item giá trị $k$ và $k+184$ không tương quan theo thời gian (trung vị $-0.003$) nhưng có cùng năng lượng (tỉ lệ 0.99), trong khi hai giá trị cạnh nhau ($k$ và $k+1$) tương quan (trung vị 0.77), không ủng hộ cách hiểu ``bản sao'';
   \item khi có chuyển động, $z$ có xu hướng quay theo một chiều: độ bất đối xứng của phổ là 0.28 với cặp $(k, k+184)$, giảm khi ghép lệch cặp, và chỉ còn 0.06 khi $Q$ lấy từ một radar khác (Hình~\ref{fig:iq}b);
   \item các bin cạnh nhau quay cùng chiều trong 71\% số cửa sổ (25\% nếu ngẫu nhiên);
   \item chiều quay tương quan với chiều di chuyển, cùng dấu trên cả sáu cặp radar--luồng ($-0.20$ đến $-0.48$; đối chứng $-0.11$ đến $+0.08$; Hình~\ref{fig:iq}c).
@@ -156,7 +156,7 @@ Ba phép phân tích cuối dựa vào quan hệ pha giữa hai giá trị và l
 \]
 Thứ tự rất quan trọng: nền được loại riêng trên $I$ và $Q$ trước, điều này tương đương loại nền trên $z$ vì phép trừ là tuyến tính, rồi mới lấy biên độ. Nếu lấy biên độ trước thì sẽ mất các chuyển động chỉ làm kim quay. Tổng năng lượng không đổi ($\sum_b y_b^2 = \sum_k |y_k|^2$; trên \texttt{train\_02} tổng bình phương bằng $0.53832$ cả trước và sau). Nếu giả thuyết I/Q sai, bước này vẫn giữ năng lượng của từng frame nhưng sẽ trộn những giá trị không thuộc cùng một bin; vì vậy phép so sánh ở mức sự kiện dự kiến làm cùng bộ phát hiện đầu tiên có một biến thể giữ nguyên 368 giá trị (mục~\ref{sec:discussion}).
 
-\paragraph{Range bin.} Sau đó 184 biên độ được cắt và gộp bớt (Hình~\ref{fig:crop}). Bin cuối (183) có một bước nhảy về chuyển động trên cả ba radar, gấp 4--6 lần mức của các bin 176--180 ở cả hai luồng (bin 182 gấp 1.5--2.1 lần), không khớp với các bin bên cạnh, còn các bin đầu (0--3) dao động bất thường; nhiều khả năng cả hai là hiệu ứng ở mép do cách xử lý bên trong radar. Chúng tôi bỏ bốn bin ở mỗi đầu và giữ các bin 4--179, khoảng 96\% dải khoảng cách. Các bin cạnh nhau tương quan mạnh (trung vị 0.77), nên lấy trung bình từng cặp bin liền kề giảm số bin xuống còn 88 mà vẫn giữ phần lớn chi tiết; việc gộp này có ảnh hưởng tới khả năng phát hiện hay không sẽ được kiểm tra cùng bộ phát hiện. Hình cũng cho thấy chuyển động mạnh nhất ở 50 bin đầu và giảm dần theo khoảng cách.
+\paragraph{Range bin.} Sau đó 184 biên độ được cắt và gộp bớt (Hình~\ref{fig:crop}). Bin cuối (183) có một bước nhảy về chuyển động trên cả ba radar, gấp 4--6 lần mức của các bin 176--180 ở cả hai luồng (bin 182 gấp 1.5--2.1 lần), không khớp với các bin bên cạnh, còn các bin đầu (0--3) dao động bất thường; có lẽ cả hai là hiệu ứng ở mép do cách xử lý bên trong radar. Chúng tôi bỏ bốn bin ở mỗi đầu và giữ các bin 4--179, khoảng 96\% dải khoảng cách. Các bin cạnh nhau tương quan mạnh (trung vị 0.77), nên lấy trung bình từng cặp bin liền kề giảm số bin xuống còn 88 mà vẫn giữ phần lớn chi tiết; việc gộp này có ảnh hưởng tới khả năng phát hiện hay không sẽ được kiểm tra cùng bộ phát hiện. Trên \texttt{train\_02}, chuyển động cũng mạnh nhất ở 50 bin đầu và có xu hướng giảm dần theo khoảng cách.
 
 \begin{figure}[ht]
   \centering
@@ -168,7 +168,7 @@ Thứ tự rất quan trọng: nền được loại riêng trên $I$ và $Q$ tr
 % ---------------------------------------------------------------------
 \subsection{Bước 4: nén log và chuẩn hoá}
 
-\paragraph{Phát hiện.} Biên độ trải dài khoảng năm bậc độ lớn. Trên \texttt{train\_02}, các phân vị 1\%, 50\% và 99\% là $7.3\times10^{-7}$, $1.1\times10^{-5}$ và $2.5\times10^{-4}$, với một đuôi dài tới khoảng $10^{-2}$ khi có người chuyển động gần radar (Hình~\ref{fig:lognorm}a). Ở thang tuyến tính, vài giá trị lớn sẽ lấn át những gì mô hình học được.
+\paragraph{Phát hiện.} Biên độ trải dài khoảng năm bậc độ lớn. Trên \texttt{train\_02}, các phân vị 1\%, 50\% và 99\% là $7.3\times10^{-7}$, $1.1\times10^{-5}$ và $2.5\times10^{-4}$, với một đuôi dài tới khoảng $10^{-2}$ khi có người chuyển động gần radar (Hình~\ref{fig:lognorm}a). Ở thang tuyến tính, vài giá trị lớn có thể lấn át những gì mô hình học được.
 
 \paragraph{Phương pháp.} Mỗi giá trị được nén bằng $\log(|y| + \varepsilon)$, trong đó $\varepsilon = 10^{-7}$ nhỏ hơn phân vị 0.1\% của biên độ ($1.4\times10^{-7}$ trên \texttt{train\_02}, $1.9\times10^{-7}$ trên \texttt{train\_04}) và chủ yếu để tránh $\log 0$. Mỗi kênh trong sáu kênh (hai cách loại nền nhân ba radar) sau đó được chuẩn hoá bằng trung bình và độ lệch chuẩn tính \emph{chỉ trên các luồng train}, rồi áp dụng nguyên cho mọi luồng khác, để không lấy thống kê nào từ dữ liệu đánh giá. Trên các luồng train, trung bình của các kênh nằm trong khoảng $-11.5$ đến $-10.2$, độ lệch chuẩn từ 0.75 đến 1.33. Trên \texttt{train\_02}, các kênh sau chuẩn hoá có trung bình từ $-0.05$ đến $0.05$ và độ lệch chuẩn từ 0.98 đến 1.03, không có giá trị thiếu hay vô cực (Hình~\ref{fig:lognorm}b).
 

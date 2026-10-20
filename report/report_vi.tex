@@ -60,7 +60,7 @@ trong đó số cú ngã $K$ không biết trước.
 
 \paragraph{Thế nào là một cú ngã.} Theo ban tổ chức~\cite{abc2027}, cú ngã bắt đầu khi người bắt đầu chuyển động ngã và kết thúc khi người đã nằm ổn định trên sàn. Khoảng thời gian nằm trên sàn sau đó \emph{không} thuộc cú ngã. Các cú ngã được gán nhãn dài trung bình 1.9~giây (trung vị 1.7~giây, từ 0.5 đến 5.0~giây).
 
-\paragraph{Đầu vào của mô hình.} Lúc kiểm tra chỉ có tín hiệu radar. Mô hình nhận $X$ và thời điểm của từng frame, ngoài ra không có gì khác: không có nhãn hoạt động, không có thông tin về vị trí các chỗ nối giữa các bản ghi.
+\paragraph{Đầu vào của mô hình.} Khi chạy trên luồng test chỉ có tín hiệu radar. Mô hình nhận $X$ và thời điểm của từng frame, ngoài ra không có gì khác: không có nhãn hoạt động, không có thông tin về vị trí các chỗ nối giữa các bản ghi.
 
 \paragraph{Khó khăn.}
 \begin{itemize}
@@ -98,7 +98,7 @@ Hai baseline của ban tổ chức cho mốc so sánh, theo kết quả ban tổ
 \end{tabularx}
 \end{center}
 
-Baseline theo cửa sổ phát hiện được nhiều cú ngã (F1 0.59 ở tIoU 0.1) nhưng đặt biên kém: một cửa sổ 4~giây bao trọn cú ngã dài $L$ có $\text{tIoU} = L/4$, tức 0.5 với cú ngã 2~giây nhưng chỉ 0.45 với cú ngã train được đánh giá có độ dài trung vị (1.8~giây); chỉ 43\% số cú ngã này dài từ 2~giây trở lên, và cửa sổ bị lệch thì còn kém hơn. Điều này dẫn tới hướng tiếp cận dự kiến: dự đoán xác suất té ngã cho từng frame, rồi chuyển điểm theo frame thành các khoảng thời gian bằng cách đặt ngưỡng, gộp các đoạn gần nhau và tinh chỉnh biên.
+Ngưỡng của cả hai baseline được chỉnh trên chính các luồng validation, nên các điểm này lạc quan và không phải ước lượng cho tập test~\cite{abc2027}. Baseline theo cửa sổ phát hiện được nhiều cú ngã (F1 0.59 ở tIoU 0.1) nhưng đặt biên kém: một cửa sổ 4~giây bao trọn cú ngã dài $L$ có $\text{tIoU} = L/4$, tức 0.5 với cú ngã 2~giây nhưng chỉ khoảng 0.46 với cú ngã train được đánh giá có độ dài trung vị (1.8~giây); chỉ 43\% số cú ngã này dài từ 2~giây trở lên, và cửa sổ bị lệch thì còn kém hơn. Điều này dẫn tới hướng tiếp cận dự kiến: dự đoán xác suất té ngã cho từng frame, rồi chuyển điểm theo frame thành các khoảng thời gian bằng cách đặt ngưỡng, gộp các đoạn gần nhau và tinh chỉnh biên.
 
 % =====================================================================
 \section{Mô tả dữ liệu}
@@ -107,12 +107,12 @@ Baseline theo cửa sổ phát hiện được nhiều cú ngã (F1 0.59 ở tIo
 
 Dữ liệu đến từ phòng thí nghiệm LIARA, Đại học Québec tại Chicoutimi (UQAC)~\cite{abc2027}. Các bản ghi được thực hiện trong một căn hộ có gắn cảm biến, rộng khoảng 40~m$^2$, với ba radar UWB Novelda XeThru X4M200 (số hiệu 29171, 29444 và 30722) gắn trên tường. Mỗi radar đo đáp ứng xung của kênh truyền (CIR), tức là căn phòng phản xạ xung radar mạnh đến đâu ở từng khoảng cách; mỗi mức khoảng cách gọi là một range bin (ô khoảng cách). Ba radar được căn trên cùng một lưới thời gian 50~Hz~\cite{abc2027}.
 
-Dữ liệu gốc gồm hai bộ riêng biệt:
+Dữ liệu gốc gồm hai kho dữ liệu (corpus) riêng biệt:
 \begin{itemize}
-  \item \textbf{Té ngã}~\cite{maitre2021,imbeault2023}: bốn kiểu ngã mô phỏng (\texttt{Chute01}--\texttt{Chute04}) thực hiện trên tấm đệm ở ba vị trí cố định, chia làm ba bộ dữ liệu, cùng với các bản ghi hành động khác và phòng trống;
-  \item \textbf{Sinh hoạt hằng ngày (ADL)}~\cite{abudalfa2025trpro,abudalfa2025apin}: 15 hoạt động, ví dụ nấu mì, pha trà, rửa bát, đánh răng, ăn uống, đọc sách, dùng máy tính, đi lại, xỏ giày và ngủ.
+  \item \textbf{Kho té ngã}: bốn kiểu ngã mô phỏng (\texttt{Chute01}--\texttt{Chute04}) thực hiện trên tấm đệm ở ba vị trí cố định, chia làm ba bộ dữ liệu té ngã, cùng với các bản ghi hành động khác và phòng trống;
+  \item \textbf{Kho sinh hoạt hằng ngày (ADL)}: 15 hoạt động, ví dụ nấu mì, pha trà, rửa bát, đánh răng, ăn uống, đọc sách, dùng máy tính, đi lại, xỏ giày và ngủ.
 \end{itemize}
-Hai bộ có người tham gia khác nhau, và việc chia train/validation/test tách người tham gia bên trong mỗi bộ. Dữ liệu được phát hành theo giấy phép CC~BY-NC~4.0~\cite{abc2027}. Luật cuộc thi cấm dùng các bản ghi gốc của LIARA, nên mọi phân tích đều làm trên các luồng đã công bố.
+Hai kho có người tham gia khác nhau, và việc chia train/validation/test tách người tham gia bên trong mỗi kho. Dữ liệu được phát hành theo giấy phép CC~BY-NC~4.0~\cite{abc2027}, và ban tổ chức đề nghị trích dẫn kèm bốn nghiên cứu về phát hiện té ngã bằng radar UWB~\cite{maitre2021,imbeault2023,abudalfa2025trpro,abudalfa2025apin}. Luật cuộc thi cấm dùng các bản ghi gốc của LIARA, nên mọi phân tích đều làm trên các luồng đã công bố.
 
 \subsection{Các luồng liên tục}
 
@@ -129,7 +129,7 @@ Ban tổ chức tạo các luồng liên tục bằng cách ghép nối các đo
 \end{tabular}
 \end{center}
 
-Một cú ngã bị \emph{gắn cờ} khi bị đánh dấu chất lượng thấp (phản hồi radar dưới một ngưỡng, chủ yếu ở bộ té ngã thứ~3) hoặc cần xem lại. Các cú ngã bị gắn cờ vẫn nằm trong luồng nhưng không được tính khi chấm điểm chính thức. Bốn kiểu ngã và ba bộ té ngã có số lượng ngang nhau. Các luồng test và nhãn của chúng được giữ kín.
+Một cú ngã bị \emph{gắn cờ} khi bị đánh dấu chất lượng thấp (phản hồi radar dưới một ngưỡng, chủ yếu ở bộ dữ liệu té ngã thứ~3) hoặc cần xem lại. Các cú ngã bị gắn cờ vẫn nằm trong luồng nhưng không được tính khi chấm điểm chính thức. Bốn kiểu ngã và ba bộ dữ liệu té ngã có số lượng ngang nhau. Các luồng test và nhãn của chúng được giữ kín.
 
 \subsection{Quy tắc sử dụng dữ liệu}\label{sec:protocol}
 
@@ -186,21 +186,21 @@ Chúng tôi dùng bộ chấm điểm qua một lớp bọc chấm riêng từng
 
 \paragraph{Việc dùng các luồng validation.} Các luồng validation đã được xem trong giai đoạn khám phá ban đầu, trước khi áp dụng quy tắc ở mục~\ref{sec:protocol}. Khi làm lại các phân tích trên luồng train, không có lựa chọn tiền xử lý nào thay đổi, nhưng các luồng validation không còn hoàn toàn ``chưa được nhìn thấy''. Từ nay, việc chọn mô hình sẽ dùng kiểm tra chéo theo luồng bên trong tập train.
 
-\paragraph{Ngã mô phỏng và vị trí cố định.} Các cú ngã được mô phỏng trên tấm đệm ở ba vị trí cố định, còn các hoạt động được ghi ở những chỗ khác trong căn hộ. Theo ban tổ chức, cửa sổ ngay trước cú ngã vẫn dễ phân biệt với hoạt động sinh hoạt nhờ hồ sơ tĩnh của nó~\cite{abc2027}. Vì vậy mô hình có thể học người đang ở \emph{đâu} thay vì người chuyển động \emph{thế nào}, và điều đó sẽ không áp dụng được cho cú ngã thật. Kênh EMA giữ lại một phần thông tin tĩnh này, nên bộ phát hiện sẽ cần được kiểm tra xem có dựa vào ``lối tắt'' này không, ví dụ bằng cách so chuyển động trước cú ngã với chuyển động trong các hoạt động ở vị trí tương tự.
+\paragraph{Ngã mô phỏng và vị trí cố định.} Các cú ngã được mô phỏng trên tấm đệm ở ba vị trí cố định, còn các hoạt động được ghi ở những chỗ khác trong căn hộ. Theo ban tổ chức, cửa sổ ngay trước cú ngã vẫn dễ phân biệt với hoạt động sinh hoạt~\cite{abc2027}. Vì vậy mô hình có thể học người đang ở \emph{đâu} thay vì người chuyển động \emph{thế nào}, và điều đó sẽ không áp dụng được cho cú ngã thật. Kênh EMA giữ lại một phần thông tin tĩnh này, nên bộ phát hiện sẽ cần được kiểm tra xem có dựa vào ``lối tắt'' này không, ví dụ bằng cách so chuyển động trước cú ngã với chuyển động trong các hoạt động ở vị trí tương tự.
 
-\paragraph{Chỗ nối nhân tạo.} Các luồng được ghép từ những bản ghi riêng biệt. Đoạn chuyển trộn ở chỗ nối dài 0.2~giây, và bộ sinh luồng rút ngắn nó, có khi thành một chỗ cắt thẳng, khi cú ngã bắt đầu gần chỗ nối~\cite{abc2027}. Hiệu frame làm yếu các chỗ nối, nhưng chúng vẫn là nguồn báo động nhầm dễ xảy ra nhất. Bản ghi liên tục thật không có những chỗ nối như vậy, nên kết quả trên chỗ nối nói lên rất ít về sử dụng thực tế.
+\paragraph{Chỗ nối nhân tạo.} Các luồng được ghép từ những bản ghi riêng biệt. Đoạn chuyển trộn ở chỗ nối dài 0.2~giây, nhưng bộ sinh luồng rút ngắn nó khi cú ngã bắt đầu ngay tại chỗ nối~\cite{abc2027}. Trên các luồng train và validation, 26 trong 2\,328 chỗ nối ngắn hơn 0.2~giây, trong đó 24 chỗ là cắt thẳng; tại mỗi chỗ đều có một cú ngã bắt đầu, và cả 26 cú ngã này đều bị gắn cờ cần xem lại. Khi chấm điểm, chúng là vùng bỏ qua, nhưng nếu dùng các cú ngã bị gắn cờ để huấn luyện, mô hình có thể học rằng một chỗ cắt thẳng đánh dấu lúc bắt đầu ngã. Hiệu frame làm yếu các chỗ nối, nhưng chúng tôi dự kiến chúng vẫn là một nguồn báo động nhầm lớn. Bản ghi liên tục thật không có những chỗ nối như vậy, nên kết quả trên chỗ nối nói lên ít về sử dụng thực tế.
 
-\paragraph{Nhãn và số cú ngã.} Biên cú ngã sai lệch $\pm 0.5$ đến 1~giây~\cite{abc2027}, xấp xỉ dung sai cần để đạt tIoU~0.5 (mục~2). Với bộ chấm điểm chính thức và các cú ngã bị gắn cờ được bỏ qua, có 186 cú ngã train và 67 cú ngã validation được đánh giá; 173 và 52 cú bị gắn cờ, nhiều cú trong số đó thuộc bộ té ngã thứ~3, nơi phản hồi radar thường yếu. Trên validation, một cú ngã làm recall thay đổi 1.5 điểm phần trăm, nên các khác biệt nhỏ giữa phương pháp sẽ không có ý nghĩa thống kê. Tập train, validation và test cũng dùng những người khác nhau, và danh tính người tham gia không được đồng bộ giữa bộ té ngã và bộ sinh hoạt~\cite{abc2027}.
+\paragraph{Nhãn và số cú ngã.} Biên cú ngã sai lệch $\pm 0.5$ đến 1~giây~\cite{abc2027}, xấp xỉ dung sai cần để đạt tIoU~0.5 (mục~2). Với bộ chấm điểm chính thức và các cú ngã bị gắn cờ được bỏ qua, có 186 cú ngã train và 67 cú ngã validation được đánh giá; 173 và 52 cú bị gắn cờ, nhiều cú trong số đó thuộc bộ dữ liệu té ngã thứ~3, nơi phản hồi radar thường yếu. Trên validation, một cú ngã làm recall thay đổi 1.5 điểm phần trăm, nên các khác biệt nhỏ giữa phương pháp sẽ không có ý nghĩa thống kê. Tập train, validation và test cũng dùng những người khác nhau, và danh tính người tham gia không được đồng bộ giữa kho té ngã và kho sinh hoạt~\cite{abc2027}.
 
 % =====================================================================
 {\raggedright
 \renewcommand{\refname}{Tài liệu tham khảo}
 \begin{thebibliography}{9}
-  \bibitem{abc2027} Ban tổ chức ABC 2027 UWB FallTrack, \emph{UWB FallTrack training package, version~1}: \texttt{README.md} và thư viện Python \texttt{abc2027} (bộ chấm điểm, baseline, loại nền, gán nhãn và tạo luồng). LIARA, UQAC, 2026. CC~BY-NC~4.0.
-  \bibitem{maitre2021} Maitre, Bouchard và Gaboury, IEEE Journal of Biomedical and Health Informatics, 2021. \href{https://doi.org/10.1109/JBHI.2020.3027967}{doi:10.1109/JBHI.2020.3027967}
-  \bibitem{imbeault2023} Imbeault-Nepton et al., GoodIT 2023. \href{https://doi.org/10.1145/3582515.3609535}{doi:10.1145/3582515.3609535}
-  \bibitem{abudalfa2025trpro} Abudalfa và Bouchard, Transportation Research Procedia, 2025. \href{https://doi.org/10.1016/j.trpro.2025.03.039}{doi:10.1016/j.trpro.2025.03.039}
-  \bibitem{abudalfa2025apin} Abudalfa và Bouchard, Applied Intelligence, 2025. \href{https://doi.org/10.1007/s10489-024-06156-9}{doi:10.1007/s10489-024-06156-9}
+  \bibitem{abc2027} LIARA Laboratory (Université du Québec à Chicoutimi) và Sozo Laboratory (Kyushu Institute of Technology), \emph{9th ABC Challenge 2027: UWB-FallTrack}, bản phát hành \texttt{abc2027\_uwb\_train\_v1}: \texttt{README.md} và gói Python \texttt{abc2027} v0.1.0 (bộ chấm điểm, baseline, loại nền, gán nhãn và tạo luồng), 2026. CC~BY-NC~4.0. \href{https://sites.google.com/view/abc2027-uwbfalltrack-challenge}{sites.google.com/view/abc2027-uwbfalltrack-challenge}
+  \bibitem{maitre2021} J.~Maitre, K.~Bouchard và S.~Gaboury, ``Fall detection with UWB radars and CNN-LSTM architecture'', \emph{IEEE Journal of Biomedical and Health Informatics}, 25(4):1273--1283, 2021. \href{https://doi.org/10.1109/JBHI.2020.3027967}{doi:10.1109/JBHI.2020.3027967}
+  \bibitem{imbeault2023} T.~Imbeault-Nepton et al., ``Fall detection from UWB radars: a comparative analysis of deep learning and classical machine learning techniques'', \emph{ACM GoodIT 2023}, 197--204, 2023. \href{https://doi.org/10.1145/3582515.3609535}{doi:10.1145/3582515.3609535}
+  \bibitem{abudalfa2025trpro} S.~Abudalfa và K.~Bouchard, ``Transfer learning using computer vision models for fall detection from UWB radars'', \emph{Transportation Research Procedia}, 84:19--26, 2025. \href{https://doi.org/10.1016/j.trpro.2025.03.039}{doi:10.1016/j.trpro.2025.03.039}
+  \bibitem{abudalfa2025apin} S.~Abudalfa và K.~Bouchard, ``A hybrid vision transformer and residual neural network model for fall detection using UWB radars'', \emph{Applied Intelligence}, 55(3):222, 2025. \href{https://doi.org/10.1007/s10489-024-06156-9}{doi:10.1007/s10489-024-06156-9}
 \end{thebibliography}
 }
 

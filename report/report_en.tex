@@ -77,8 +77,8 @@ where $K$ is not known in advance.
 The model takes a full stream $X$ and returns a list of predicted falls, each with a start time, an end time and a confidence score. It should:
 
 \begin{enumerate}
-  \item \textbf{Find every fall.} High recall over the evaluable falls of a stream.
-  \item \textbf{Raise few false alarms.} Daily activities, segment joins and the person lying still after a fall must not be reported as falls.
+  \item \textbf{Find every fall.} High recall over the evaluated falls of a stream.
+  \item \textbf{Raise few false alarms.} Daily activities, joins between recordings and the person lying still after a fall must not be reported as falls.
   \item \textbf{Localise the fall in time.} A detection counts only if its temporal intersection over union (tIoU) with the true interval is high enough. Performance is summarised by the event-level F1 score averaged over tIoU thresholds 0.1, 0.3 and 0.5. Falls are short (median 1.8~s for the evaluated training falls), so boundary errors weigh heavily. For a fall of length $L$, a prediction of the right length shifted by $s$ seconds has $\text{tIoU} = (L-s)/(L+s)$, which reaches 0.5 only if $s \le L/3$, about 0.6~s for $L = 1.8$~s; a prediction that contains the fall but is $d$ seconds too long has $\text{tIoU} = L/(L+d)$, which reaches 0.5 only if $d \le L$. These tolerances are of the same order as the $\pm 0.5$--1~s uncertainty of the labels.
   \item \textbf{Give useful confidence scores,} so that predictions can be ranked and a threshold can be chosen on the training streams.
   \item \textbf{Generalise to new subjects,} since the test set uses people not seen in training.
@@ -97,7 +97,7 @@ Two organiser baselines give the reference point, as published by the organisers
 \end{tabularx}
 \end{center}
 
-The window-based baseline detects many falls (F1 0.59 at tIoU 0.1) but places them poorly: a 4~s window that fully contains a fall of length $L$ has $\text{tIoU} = L/4$, which is 0.5 for a 2~s fall but 0.45 for the median evaluated training fall (1.8~s); only 43\% of these falls last 2~s or more, and a window that is also shifted does worse. This motivates the planned formulation: predict a fall probability for every frame, then turn the frame scores into intervals by thresholding, merging and refining the boundaries.
+The thresholds of both baselines were tuned on the validation streams, so these scores are optimistic and are not an estimate of test performance~\cite{abc2027}. The window-based baseline detects many falls (F1 0.59 at tIoU 0.1) but places them poorly: a 4~s window that fully contains a fall of length $L$ has $\text{tIoU} = L/4$, which is 0.5 for a 2~s fall but about 0.46 for the median evaluated training fall (1.8~s); only 43\% of these falls last 2~s or more, and a window that is also shifted does worse. This motivates the planned formulation: predict a fall probability for every frame, then turn the frame scores into intervals by thresholding, merging and refining the boundaries.
 
 % =====================================================================
 \section{Data description}
@@ -108,10 +108,10 @@ The data come from the LIARA laboratory at the Université du Québec à Chicout
 
 The source material consists of two separate corpora:
 \begin{itemize}
-  \item \textbf{Falls}~\cite{maitre2021,imbeault2023}: four simulated fall types (\texttt{Chute01}--\texttt{Chute04}) performed on a mat at three fixed positions, in three datasets, plus recordings of other actions and of the empty room;
-  \item \textbf{Activities of daily living (ADL)}~\cite{abudalfa2025trpro,abudalfa2025apin}: 15 activities, for example cooking pasta, making tea, washing dishes, brushing teeth, eating, reading, using a computer, walking, putting on shoes and sleeping.
+  \item \textbf{Fall corpus}: four simulated fall types (\texttt{Chute01}--\texttt{Chute04}) performed on a mat at three fixed positions, in three fall datasets, plus recordings of other actions and of the empty room;
+  \item \textbf{Activities of daily living (ADL) corpus}: 15 activities, for example cooking pasta, making tea, washing dishes, brushing teeth, eating, reading, using a computer, walking, putting on shoes and sleeping.
 \end{itemize}
-The two corpora have different participants, and the train/validation/test split separates subjects within each corpus. The dataset is released under the CC~BY-NC~4.0 licence~\cite{abc2027}. The challenge rules forbid using the original LIARA recordings, so all work is done on the published streams.
+The two corpora have different participants, and the train/validation/test split separates subjects within each corpus. The dataset is released under the CC~BY-NC~4.0 licence~\cite{abc2027}, and the organisers ask participants to cite four studies on fall detection with UWB radars~\cite{maitre2021,imbeault2023,abudalfa2025trpro,abudalfa2025apin}. The challenge rules forbid using the original LIARA recordings, so all work is done on the published streams.
 
 \subsection{Continuous streams}
 
@@ -134,7 +134,7 @@ A fall is \emph{flagged} when it is marked low quality (radar response below a r
 
 To keep the validation streams an independent estimate of performance, we follow one rule: \textbf{every design choice is made on the 13 training streams only}. This covers which preprocessing steps to use, their parameters, the normalisation statistics and, later, model selection and thresholds. The 5 validation streams are not used to choose or tune anything; they are kept for the final evaluation.
 
-Comparisons between methods use all 13 training streams. Detailed checks use the two training streams where repeated frames are worst, \texttt{train\_02} (longest runs of copies) and \texttt{train\_04} (most copies), chosen by ranking the 13 training streams on three repetition measures (Section~\ref{sec:step1}, Figure~\ref{fig:repstreams}), so that each step is examined where the copies are most severe. Both are full streams with 17 and 16 evaluated falls covering the four fall types, the three fall datasets and all 15 daily activities. Earlier versions of these checks were run on validation streams; the record of the change is in \texttt{docs/train\_only\_redesign.md}. No preprocessing choice changed.
+Comparisons between methods use all 13 training streams. Detailed analyses use the two training streams where repeated frames are worst, \texttt{train\_02} (longest runs of copies) and \texttt{train\_04} (most copies), chosen by ranking the 13 training streams on three repetition measures (Section~\ref{sec:step1}, Figure~\ref{fig:repstreams}), so that each step is examined where the copies are most severe. Both are full streams with 17 and 16 evaluated falls covering the four fall types, the three fall datasets and all 15 daily activities. Earlier versions of these analyses were run on validation streams; the record of the change is in \texttt{docs/train\_only\_redesign.md}. No preprocessing choice changed.
 
 The only validation numbers in this report are the organisers' baseline scores in Section~2, which are their published results and serve as an external reference.
 
@@ -185,20 +185,20 @@ We use the evaluator through a wrapper that scores one split at a time with flag
 
 \paragraph{Use of the validation streams.} The validation streams were looked at during the early exploration, before the protocol of Section~\ref{sec:protocol} was adopted. When the analyses were redone on the training streams, no preprocessing choice changed, but the validation streams are not entirely untouched. From now on, model selection will use cross-validation by stream within the training set.
 
-\paragraph{Simulated falls and fixed positions.} Falls were simulated on a mat at three fixed positions, while activities were recorded elsewhere in the apartment. According to the organisers, the window just before a fall is still easy to tell from activities by its static profile~\cite{abc2027}. A model could therefore learn \emph{where} a person is rather than \emph{how} they move, which would not transfer to real falls. The EMA channel keeps part of this static information, so the detector will have to be checked for this shortcut, for example by comparing the motion before falls with the motion during activities at similar positions.
+\paragraph{Simulated falls and fixed positions.} Falls were simulated on a mat at three fixed positions, while activities were recorded elsewhere in the apartment. According to the organisers, the window just before a fall is still easy to tell from activities~\cite{abc2027}. A model could therefore learn \emph{where} a person is rather than \emph{how} they move, which would not transfer to real falls. The EMA channel keeps part of this static information, so the detector will have to be checked for this shortcut, for example by comparing the motion before falls with the motion during activities at similar positions.
 
-\paragraph{Synthetic joins.} The streams are concatenations of separate recordings. The crossfade at a join lasts 0.2~s, and the stream generator shortens it, down to a hard cut, when a fall starts close to the join~\cite{abc2027}. The frame difference weakens the joins, but they remain the most likely source of false alarms. Real continuous recordings have no such joins, so performance on joins says little about real use.
+\paragraph{Synthetic joins.} The streams are concatenations of separate recordings. The crossfade at a join lasts 0.2~s, but the stream generator shortens it when a fall starts at the join~\cite{abc2027}. On the training and validation streams, 26 of the 2\,328 joins are shorter than 0.2~s, 24 of them hard cuts; at each of them a fall starts, and all 26 falls are flagged as needing review. They are ignore zones in scoring, but if flagged falls are used for training, a model could learn that a hard cut marks the start of a fall. The frame difference weakens the joins, but we expect them to remain a major source of false alarms. Real continuous recordings have no such joins, so performance on joins says little about real use.
 
 \paragraph{Labels and number of falls.} Fall boundaries are uncertain by $\pm 0.5$ to 1~s~\cite{abc2027}, about the tolerance needed to reach tIoU~0.5 (Section~2). With the official evaluator and flagged falls ignored, 186 training falls and 67 validation falls are evaluated; 173 and 52 are flagged, many of them from fall dataset~3, whose recordings often have a weak radar response. On validation, one fall changes the recall by 1.5 percentage points, so small differences between methods will not be significant. Training, validation and test also use different people, and subject identities are not aligned between the fall and activity corpora~\cite{abc2027}.
 
 % =====================================================================
 {\raggedright
 \begin{thebibliography}{9}
-  \bibitem{abc2027} ABC 2027 UWB FallTrack organisers, \emph{UWB FallTrack training package, version~1}: \texttt{README.md} and Python library \texttt{abc2027} (evaluator, baselines, background removal, annotation and stream generation). LIARA, UQAC, 2026. CC~BY-NC~4.0.
-  \bibitem{maitre2021} Maitre, Bouchard and Gaboury, IEEE Journal of Biomedical and Health Informatics, 2021. \href{https://doi.org/10.1109/JBHI.2020.3027967}{doi:10.1109/JBHI.2020.3027967}
-  \bibitem{imbeault2023} Imbeault-Nepton et al., GoodIT 2023. \href{https://doi.org/10.1145/3582515.3609535}{doi:10.1145/3582515.3609535}
-  \bibitem{abudalfa2025trpro} Abudalfa and Bouchard, Transportation Research Procedia, 2025. \href{https://doi.org/10.1016/j.trpro.2025.03.039}{doi:10.1016/j.trpro.2025.03.039}
-  \bibitem{abudalfa2025apin} Abudalfa and Bouchard, Applied Intelligence, 2025. \href{https://doi.org/10.1007/s10489-024-06156-9}{doi:10.1007/s10489-024-06156-9}
+  \bibitem{abc2027} LIARA Laboratory (Université du Québec à Chicoutimi) and Sozo Laboratory (Kyushu Institute of Technology), \emph{9th ABC Challenge 2027: UWB-FallTrack}, training release \texttt{abc2027\_uwb\_train\_v1}: \texttt{README.md} and Python package \texttt{abc2027} v0.1.0 (evaluator, baselines, background removal, annotation and stream generation), 2026. CC~BY-NC~4.0. \href{https://sites.google.com/view/abc2027-uwbfalltrack-challenge}{sites.google.com/view/abc2027-uwbfalltrack-challenge}
+  \bibitem{maitre2021} J.~Maitre, K.~Bouchard and S.~Gaboury, ``Fall detection with UWB radars and CNN-LSTM architecture'', \emph{IEEE Journal of Biomedical and Health Informatics}, 25(4):1273--1283, 2021. \href{https://doi.org/10.1109/JBHI.2020.3027967}{doi:10.1109/JBHI.2020.3027967}
+  \bibitem{imbeault2023} T.~Imbeault-Nepton et al., ``Fall detection from UWB radars: a comparative analysis of deep learning and classical machine learning techniques'', \emph{ACM GoodIT 2023}, 197--204, 2023. \href{https://doi.org/10.1145/3582515.3609535}{doi:10.1145/3582515.3609535}
+  \bibitem{abudalfa2025trpro} S.~Abudalfa and K.~Bouchard, ``Transfer learning using computer vision models for fall detection from UWB radars'', \emph{Transportation Research Procedia}, 84:19--26, 2025. \href{https://doi.org/10.1016/j.trpro.2025.03.039}{doi:10.1016/j.trpro.2025.03.039}
+  \bibitem{abudalfa2025apin} S.~Abudalfa and K.~Bouchard, ``A hybrid vision transformer and residual neural network model for fall detection using UWB radars'', \emph{Applied Intelligence}, 55(3):222, 2025. \href{https://doi.org/10.1007/s10489-024-06156-9}{doi:10.1007/s10489-024-06156-9}
 \end{thebibliography}
 }
 

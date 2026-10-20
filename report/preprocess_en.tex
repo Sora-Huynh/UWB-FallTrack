@@ -12,7 +12,7 @@ Preprocessing turns the raw radar signal of a stream into a compact array of fea
   \label{fig:pipeline}
 \end{figure}
 
-Throughout, $x_{r,t,b}$ is the value of radar $r$ at frame $t$ and position $b$ in the frame.
+Throughout, $x_{r,t,b}$ is value $b$ ($b = 0, \dots, 367$) of frame $t$ of radar $r$.
 
 % ---------------------------------------------------------------------
 \subsection{Step 1: repeated frames}\label{sec:step1}
@@ -30,7 +30,7 @@ Throughout, $x_{r,t,b}$ is the value of radar $r$ at frame $t$ and position $b$ 
 
 \paragraph{Main evidence} (Appendix~\ref{app:step1}).
 \begin{itemize}
-  \item \emph{Two separate groups.} Consecutive frames either share all 368 values (copies) or at most 3 values (real frames); over the 13 training streams, no pair shares between 4 and 367 values (Figure~\ref{fig:repeated}a). An exact equality test therefore separates the two groups without a tolerance.
+  \item \emph{Two separate groups.} Consecutive frames either share all 368 values (copies) or at most 3 values (real frames); over the 13 training streams, no pair shares between 4 and 367 values (Figure~\ref{fig:repeated}a). On these streams, an exact equality test is therefore enough to separate the two groups; no tolerance was needed.
   \item \emph{A regular pattern.} The gaps between copies cluster at 2--4 frames (Figure~\ref{fig:repeated}b). This matches a radar that measures at about 37~Hz and is recorded on a 50~Hz grid by keeping its newest measurement: the model predicts a mean gap of about 3.8 frames, and we measure 3.80 on \texttt{train\_02} (3.61 on \texttt{train\_04}). Most copies are single frames, but runs reach 74 frames (about 1.5~s).
   \item \emph{The three radars together.} Radars 0 and 1 copy the same frame with probability 0.248, against 0.070 if they were independent (Figure~\ref{fig:repeated}c). The copies are therefore a property of the recording system rather than of one sensor.
 \end{itemize}
@@ -46,7 +46,7 @@ Throughout, $x_{r,t,b}$ is the value of radar $r$ at frame $t$ and position $b$ 
 \[
   \text{rep}_{r,t} = \bigwedge_{b=0}^{367} \big[x_{r,t,b} = x_{r,t-1,b}\big], \qquad \text{rep}_{r,0} = \text{false}.
 \]
-Each repeated frame $t$ is replaced, for every radar and position, by linear interpolation between the closest real frames before ($a$) and after ($c$):
+Each repeated frame $t$ is replaced, for every radar and value, by linear interpolation between the closest real frames before ($a$) and after ($c$):
 \[
   \hat x_{r,t,b} = x_{r,a,b} + \frac{t-a}{c-a}\,\big(x_{r,c,b} - x_{r,a,b}\big).
 \]
@@ -57,7 +57,7 @@ Runs of several copies are filled with evenly spaced points on the same line. Re
 \begin{figure}[ht]
   \centering
   \includegraphics[width=0.92\linewidth]{figures/en/interpolation.pdf}
-  \caption{Interpolation on a fall of \texttt{train\_02} (16.12--17.40~s, shaded). (a) One position over the 0.6~s window of the fall with the most copied frames. (b, c) Energy of the frame difference of radar~1 before and after interpolation, on the same scale.}
+  \caption{Interpolation on a fall of \texttt{train\_02} (16.12--17.40~s, shaded). (a) One value of the frame over the 0.6~s window of the fall with the most copied frames. (b, c) Energy of the frame difference of radar~1 before and after interpolation, on the same scale.}
   \label{fig:interp}
 \end{figure}
 
@@ -98,7 +98,7 @@ so the EMA residual is the frame difference accumulated with a slow leak. When t
 
 \paragraph{Main evidence: frame-level ranking.} To compare the inputs without training a model, we take the motion energy $E_t = \sum_{r,b} y_{r,t,b}^2$ of each frame, raw or smoothed by a 0.5~s moving average, and ask how well it ranks the frames of evaluated falls above the other frames (frames inside flagged falls are left out, as in the official scoring). We report two measures on the 13 training streams pooled together: the area under the ROC curve (AUC), the probability that a random fall frame has a higher energy than a random non-fall frame, and the average precision (AP, the area under the precision--recall curve), which depends more on the false alarms among the many non-fall frames: only 1.6\% of the scored frames belong to a fall, which is the AP of a random score.
 
-These measures only describe how one hand-crafted score, the motion energy, ranks individual frames. They are a cheap, model-free way to compare inputs, not evidence that a detector built on them will find and localise falls better; that requires the event-level evaluation planned with the first detector (Section~\ref{sec:discussion}). With this caveat, the smoothed frame difference ranks fall frames better than every EMA variant (Table~\ref{tab:auc}), on each of the 13 training streams (Figure~\ref{fig:aucstreams}; smallest margin on \texttt{train\_10}, 0.843 against 0.832). A longer time constant does worse, consistent with its longer tail. The average precision gives the same order. It is also low for every input (at most 0.21, against 0.016 for a random score): the energy alone ranks many non-fall frames above fall frames, and is far from a usable detector.
+These measures only describe how one hand-crafted score, the motion energy, ranks individual frames. They are a cheap, model-free way to compare inputs, not evidence that a detector built on them will find and localise falls better; that requires the event-level evaluation planned with the first detector (Section~\ref{sec:discussion}). With this caveat, the smoothed frame difference ranks fall frames better than every EMA variant (Table~\ref{tab:auc}), on each of the 13 training streams (Figure~\ref{fig:aucstreams}; smallest margin on \texttt{train\_10}, 0.843 against 0.832). A longer time constant does worse, consistent with its longer tail. After smoothing, the average precision also places the frame difference above every EMA variant. It is low for every input (at most 0.21, against 0.016 for a random score): the energy alone ranks many non-fall frames above fall frames, so it would not be enough on its own as a detector.
 
 \begin{table}[ht]
   \centering
@@ -131,12 +131,12 @@ These measures only describe how one hand-crafted score, the motion energy, rank
 % ---------------------------------------------------------------------
 \subsection{Step 3: from value pairs to range-bin amplitudes}\label{sec:step3}
 
-\paragraph{Finding.} The organisers' README describes each frame as 368 range bins~\cite{abc2027}, and their code treats it as a flat vector of 368 values. Our analyses are consistent with a different layout: 184 range bins with two values each, value $k$ being the in-phase component $I$ and value $k+184$ the quadrature component $Q$ of the same bin $k$. This is an \emph{empirical inference}: the data package contains no description of the format that confirms it. Under this hypothesis, the two values form a complex number $z = I + jQ$, which can be pictured as a rotating hand: its length $|z|$ is the strength of the reflection and its angle is the phase. Because the radar wavelength is only a few centimetres, a small movement changes the phase much more than the amplitude, so movements appear mostly as rotation.
+\paragraph{Finding.} The organisers' README describes each frame as 368 range bins~\cite{abc2027}, and their code treats it as a flat vector of 368 values. Our analyses are consistent with a different layout: 184 range bins with two values each, value $k$ being the in-phase component $I$ and value $k+184$ the quadrature component $Q$ of the same bin $k$. This is an \emph{empirical inference}: the data package contains no description of the format that confirms it. Under this hypothesis, the two values form a complex number $z = I + jQ$, which can be pictured as a rotating hand: its length $|z|$ is the strength of the reflection and its angle is the phase. Because the radar wavelength is a few centimetres, a small movement is expected to change the phase more than the amplitude, so movements should appear mainly as rotation.
 
 \paragraph{Main evidence} (Appendix~\ref{app:step3}). Five analyses on the frame difference of \texttt{train\_02} and \texttt{train\_04} compare the I/Q reading with three alternatives for the second half of the frame: more distant range bins, a copy of the first half, and an unrelated channel. Their results are consistent with the I/Q reading, and each is hard to explain under at least one alternative:
 \begin{itemize}
-  \item the two halves have the same motion profile over positions 0--182 (correlation 0.64--0.98 per radar; Figure~\ref{fig:iq}a), which argues against more distant bins;
-  \item values $k$ and $k+184$ are uncorrelated over time (median $-0.003$) while carrying the same energy (ratio 0.99), whereas neighbouring positions are correlated (median 0.77), which argues against a copy;
+  \item the two halves have the same motion profile over indices 0--182 (correlation 0.64--0.98 per radar; Figure~\ref{fig:iq}a), which argues against more distant bins;
+  \item values $k$ and $k+184$ are uncorrelated over time (median $-0.003$) while carrying the same energy (ratio 0.99), whereas neighbouring values ($k$ and $k+1$) are correlated (median 0.77), which argues against a copy;
   \item during movement, $z$ turns preferentially in one direction: the spectral asymmetry is 0.28 for the pair $(k, k+184)$, decreases when the pairing is shifted, and is 0.06 when $Q$ comes from another radar (Figure~\ref{fig:iq}b);
   \item neighbouring bins turn the same way in 71\% of the windows (25\% expected by chance);
   \item the direction of rotation is correlated with the direction of movement, with the same sign on all six radar--stream pairs ($-0.20$ to $-0.48$; controls $-0.11$ to $+0.08$; Figure~\ref{fig:iq}c).
@@ -156,7 +156,7 @@ The last three analyses depend on a phase relation between the two values and ar
 \]
 The order matters: the background is removed from $I$ and $Q$ separately first, which is the same as removing it from $z$ because the subtraction is linear, and only then the amplitude is taken. Taking the amplitude first would discard movements that only rotate the hand. The total energy is unchanged ($\sum_b y_b^2 = \sum_k |y_k|^2$; on \texttt{train\_02} the sum of squares is $0.53832$ both before and after). If the I/Q hypothesis were wrong, this step would still preserve the energy of each frame, but it would mix values that do not belong to the same bin; the event-level comparison planned with the first detector includes a variant that keeps the 368 values (Section~\ref{sec:discussion}).
 
-\paragraph{Range bins.} The 184 amplitudes are then trimmed and coarsened (Figure~\ref{fig:crop}). The last bin (183) shows a jump in motion on all three radars, 4--6 times the level of bins 176--180 on both streams (bin 182: 1.5--2.1 times), that does not match the neighbouring bins, and the first bins (0--3) are irregular; both are most likely edge effects of the radar's own processing. We drop four bins at each end and keep bins 4--179, about 96\% of the range. Neighbouring bins are strongly correlated (median 0.77), so averaging each pair of neighbours halves the number of bins to 88 while keeping most of the detail; whether this coarsening affects detection will be checked with the detector. The figure also shows that motion is strongest in the first 50 bins and decreases with distance.
+\paragraph{Range bins.} The 184 amplitudes are then trimmed and coarsened (Figure~\ref{fig:crop}). The last bin (183) shows a jump in motion on all three radars, 4--6 times the level of bins 176--180 on both streams (bin 182: 1.5--2.1 times), that does not match the neighbouring bins, and the first bins (0--3) are irregular; both are probably edge effects of the radar's own processing. We drop four bins at each end and keep bins 4--179, about 96\% of the range. Neighbouring bins are strongly correlated (median 0.77), so averaging each pair of neighbours halves the number of bins to 88 while keeping most of the detail; whether this coarsening affects detection will be checked with the detector. On \texttt{train\_02}, motion is also strongest in the first 50 bins and tends to decrease with distance.
 
 \begin{figure}[ht]
   \centering
@@ -168,7 +168,7 @@ The order matters: the background is removed from $I$ and $Q$ separately first, 
 % ---------------------------------------------------------------------
 \subsection{Step 4: log compression and normalisation}
 
-\paragraph{Finding.} Amplitudes span about five orders of magnitude. On \texttt{train\_02} the 1st, 50th and 99th percentiles are $7.3\times10^{-7}$, $1.1\times10^{-5}$ and $2.5\times10^{-4}$, with a long tail up to about $10^{-2}$ when a person moves close to a radar (Figure~\ref{fig:lognorm}a). On a linear scale a few large values would dominate whatever the model learns.
+\paragraph{Finding.} Amplitudes span about five orders of magnitude. On \texttt{train\_02} the 1st, 50th and 99th percentiles are $7.3\times10^{-7}$, $1.1\times10^{-5}$ and $2.5\times10^{-4}$, with a long tail up to about $10^{-2}$ when a person moves close to a radar (Figure~\ref{fig:lognorm}a). On a linear scale a few large values could dominate what the model learns.
 
 \paragraph{Method.} Each value is compressed with $\log(|y| + \varepsilon)$, where $\varepsilon = 10^{-7}$ lies below the 0.1th percentile of the amplitude ($1.4\times10^{-7}$ on \texttt{train\_02}, $1.9\times10^{-7}$ on \texttt{train\_04}) and mainly prevents $\log 0$. Each of the six channels (two background models times three radars) is then standardised with a mean and standard deviation computed on the \emph{training streams only} and applied unchanged to any other stream, so no statistics are taken from the evaluation data. On the training streams the channel means range from $-11.5$ to $-10.2$ and the standard deviations from 0.75 to 1.33. On \texttt{train\_02}, the normalised channels have means between $-0.05$ and $0.05$ and standard deviations between 0.98 and 1.03, with no missing or infinite values (Figure~\ref{fig:lognorm}b).
 
