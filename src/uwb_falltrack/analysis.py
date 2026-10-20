@@ -3,6 +3,10 @@
 Built from ``streams_composition.csv`` and ``streams_events.csv``. These files describe how the
 train and validation streams were assembled; they are for analysis only and must never be a model
 input (the test streams come without them).
+
+Analysis uses the training streams only: the validation streams are kept for the final evaluation
+(``docs/train_only_redesign.md``). ``joins`` and ``frame_groups`` refuse a validation stream unless
+``allow_validation=True``, which is meant for the error analysis after the final evaluation.
 """
 from __future__ import annotations
 
@@ -74,8 +78,15 @@ def _frames(t_start: float, t_end: float, n_frames: int, rate_hz: int = RATE_HZ)
     return slice(max(0, int(round(t_start * rate_hz))), min(n_frames, int(round(t_end * rate_hz))))
 
 
-def joins(stream_id: str, root: Path = DATA_ROOT) -> list[dict]:
+def _check_split(stream_id: str, allow_validation: bool) -> None:
+    if stream_id.startswith("val") and not allow_validation:
+        raise ValueError(f"{stream_id} is a validation stream; analysis uses the training streams only "
+                         "(pass allow_validation=True only for the final evaluation)")
+
+
+def joins(stream_id: str, root: Path = DATA_ROOT, allow_validation: bool = False) -> list[dict]:
     """Joins of a stream: ``time`` (centre of the crossfade, s), ``group``, ``before`` and ``after`` piece ids."""
+    _check_split(stream_id, allow_validation)
     pieces = _pieces(root)[stream_id]
     out = []
     for prev, nxt in zip(pieces, pieces[1:]):
@@ -90,12 +101,13 @@ def joins(stream_id: str, root: Path = DATA_ROOT) -> list[dict]:
     return out
 
 
-def frame_groups(stream_id: str, root: Path = DATA_ROOT) -> np.ndarray:
+def frame_groups(stream_id: str, root: Path = DATA_ROOT, allow_validation: bool = False) -> np.ndarray:
     """Group index of every frame, shape ``(T,)`` int16, indices into ``GROUPS``.
 
     Groups are painted from the lowest to the highest priority, so the highest one wins:
     activity label -> pre/post fall -> join zones -> flagged fall -> evaluated fall.
     """
+    _check_split(stream_id, allow_validation)
     n_frames = stream_length(stream_id, root)
     groups = np.full(n_frames, -1, dtype=np.int16)
     pieces = _pieces(root)[stream_id]
@@ -117,7 +129,7 @@ def frame_groups(stream_id: str, root: Path = DATA_ROOT) -> np.ndarray:
             groups[_frames(event.t_end, float(piece["t_end"]), n_frames)] = GROUP_INDEX["post_fall"]
 
     # 3. join zones
-    for join in joins(stream_id, root):
+    for join in joins(stream_id, root, allow_validation):
         zone = _frames(join["time"] - JOIN_HALF_WIDTH_S, join["time"] + JOIN_HALF_WIDTH_S, n_frames)
         groups[zone] = GROUP_INDEX[join["group"]]
 

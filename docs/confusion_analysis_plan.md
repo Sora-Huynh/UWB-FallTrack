@@ -37,18 +37,19 @@ def frame_groups(stream_id: str) -> np.ndarray:    # shape (T,), int16, chỉ s�
 
 1. `fall`: trong một cú ngã được đánh giá.
 2. `fall_flagged`: trong một cú ngã bị gắn cờ (`quality = low`, `needs_review` hoặc `ignore`).
-3. `join_adl_adl`, `join_adl_fall`, `join_fall_adl`, `join_fall_fall`, `join_other`: trong khoảng ±1 s quanh tâm một chỗ nối. Tâm chỗ nối là trung điểm vùng chồng giữa hai đoạn liền nhau (thường 0.2 s, có 24 chỗ 0 s). `join_other`: có đoạn `Autre`/`Empty`. (`join_fall_fall` được thêm khi làm bước 00: có 82 chỗ nối giữa hai đoạn té ngã.)
+3. `join_adl_adl`, `join_adl_fall`, `join_fall_adl`, `join_fall_fall`, `join_other`: trong khoảng ±1 s quanh tâm một chỗ nối. Tâm chỗ nối là trung điểm vùng chồng giữa hai đoạn liền nhau (thường 0.2 s; trên 13 luồng train có 19 chỗ 0 s). `join_other`: có đoạn `Autre`/`Empty`. (`join_fall_fall` được thêm khi làm bước 00: 13 luồng train có 64 chỗ nối giữa hai đoạn té ngã.)
 4. `pre_fall`: trong đoạn té ngã, trước cú ngã.
 5. `post_fall`: trong đoạn té ngã, sau cú ngã (người nằm trên sàn).
 6. Nhãn hoạt động của đoạn: 15 hoạt động sinh hoạt, `Autre`, `Empty`.
 
-**Kiểm tra:** số frame của mọi nhóm cộng lại đúng bằng T; bảng số phút theo nhóm cho train và val.
+**Kiểm tra:** số frame của mọi nhóm cộng lại đúng bằng T; bảng số phút theo nhóm trên 13 luồng train.
 
 **Đã xong** (`notebooks/confusion_analysis/00_frame_groups.ipynb`). Lưu ý cho các bước sau:
 - Có 26 nhóm. Nhóm `fall` trùng khớp từng frame với `frame_labels` của các cú ngã được đánh giá.
 - Khi tính số liệu cho cú ngã và khi huấn luyện: **bỏ qua frame `fall_flagged`**, đừng coi là "không ngã".
-- 53 cú ngã có lề trước dưới 1 s (24 cú bắt đầu đúng tại chỗ nối không chuyển trộn); tất cả đều `needs_review`. Cú ngã được đánh giá luôn cách chỗ nối ít nhất 1 s.
-- Nhóm ít dữ liệu ở val: `Empty` (2 đoạn), `Autre` (4), `Boire`, `Marcher`, `Prendre_medicaments` (khoảng 12 đoạn).
+- Chỉ dùng 13 luồng train: `frame_groups` và `joins` báo lỗi nếu gọi với luồng val.
+- 41 cú ngã train có lề trước dưới 1 s (19 cú bắt đầu đúng tại chỗ nối không chuyển trộn); tất cả đều `needs_review`. Cả 186 cú ngã được đánh giá đều cách chỗ nối ít nhất 1 s.
+- Nhóm ít đoạn trên train: `Empty` (6 đoạn), `Autre` (12), `Laver_mains`, `Boire`, `Prendre_medicaments`, `Marcher` (35–42 đoạn).
 
 ### 01. Điểm "giống ngã" (Khanh)
 - **Điểm:** năng lượng hiệu frame (sau nội suy), làm mượt 0.5 s. Đây là đầu vào tốt nhất hiện có, AUC theo frame là 0.96.
