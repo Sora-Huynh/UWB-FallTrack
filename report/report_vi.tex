@@ -40,7 +40,7 @@
 
 % =====================================================================
 \begin{abstract}
-Báo cáo này trình bày bài toán UWB FallTrack của ABC Challenge 2027: từ một luồng tín hiệu liên tục, không được phân đoạn, ghi bởi ba radar băng siêu rộng (UWB) gắn tường, tìm mọi cú ngã và ước lượng thời điểm bắt đầu và kết thúc của từng cú ngã. Dữ liệu gồm 18 luồng tổng hợp (8.2~giờ), được ghép từ các bản ghi té ngã mô phỏng và các hoạt động sinh hoạt hằng ngày trong căn hộ thông minh của phòng thí nghiệm LIARA, với 478 cú ngã được gán nhãn, mỗi cú dài khoảng 2~giây. Trước khi xây dựng mô hình, chúng tôi phân tích tín hiệu thô và tìm ra ba đặc điểm quyết định cách tiền xử lý. Thứ nhất, khoảng 26\% số frame là bản sao y hệt frame ngay trước, phù hợp với việc radar đo ở khoảng 37~Hz rồi được ghi lên lưới 50~Hz; thay các frame này bằng nội suy tuyến tính nâng AUC theo frame của năng lượng chuyển động thô từ 0.78 lên 0.91 trên các luồng train. Thứ hai, loại nền tĩnh bằng hiệu frame tốt hơn trung bình trượt hàm mũ (EMA), kể cả cấu hình 3~giây của ban tổ chức, trên mọi luồng train (AUC 0.93 so với 0.87--0.89), vì EMA để lại một ``đuôi'' kéo dài vài giây sau mỗi cú ngã và sau mỗi chỗ nối giữa hai bản ghi. Thứ ba, năm phép kiểm định thống kê cho thấy 368 giá trị của một frame là thành phần đồng pha (I) và vuông pha (Q) của 184 ô khoảng cách, không phải 368 ô khoảng cách. Mọi lựa chọn này chỉ dựa trên các luồng train; các luồng validation được để dành cho đánh giá cuối. Các bước này tạo thành phần tiền xử lý làm nền cho mô hình phát hiện. Mốc cần vượt là baseline năng lượng của ban tổ chức, với F1 sự kiện trung bình 0.315 trên validation.
+Báo cáo này trình bày bài toán UWB FallTrack của ABC Challenge 2027: từ một luồng tín hiệu liên tục, không được phân đoạn, ghi bởi ba radar băng siêu rộng (UWB) gắn tường, tìm mọi cú ngã và ước lượng thời điểm bắt đầu và kết thúc của từng cú ngã. Dữ liệu gồm 18 luồng tổng hợp (8.2~giờ), được ghép từ các bản ghi té ngã mô phỏng và các hoạt động sinh hoạt hằng ngày trong căn hộ thông minh của phòng thí nghiệm LIARA, với 478 cú ngã được gán nhãn, mỗi cú dài khoảng 2~giây. Báo cáo này trình bày phần phân tích dữ liệu và thiết kế tiền xử lý; chưa có mô hình phát hiện nào được huấn luyện. Chúng tôi tìm ra ba đặc điểm của tín hiệu thô quyết định cách tiền xử lý. Thứ nhất, khoảng 26\% số frame (khung tín hiệu, tức kết quả một lần đo của radar) là bản sao y hệt frame ngay trước, phù hợp với việc radar đo ở khoảng 37~Hz rồi được ghi lên lưới 50~Hz; thay các frame này bằng nội suy tuyến tính nâng AUC theo frame của năng lượng chuyển động thô từ 0.78 lên 0.91 trên các luồng train (huấn luyện). Thứ hai, sau khi làm mượt, năng lượng của hiệu frame xếp hạng các frame ngã tốt hơn năng lượng của trung bình trượt hàm mũ (EMA), kể cả cấu hình 3~giây của ban tổ chức, trên mọi luồng train (AUC 0.93 so với 0.87--0.89), vì EMA để lại một ``đuôi'' kéo dài vài giây sau mỗi cú ngã và sau mỗi chỗ nối giữa hai bản ghi. Các thước đo theo frame này so sánh đầu vào mà không cần mô hình; chúng chưa cho thấy khả năng phát hiện sự kiện được cải thiện. Thứ ba, năm phép phân tích phù hợp với giả thuyết rằng 368 giá trị của một frame là thành phần đồng pha (I) và vuông pha (Q) của 184 range bin (ô khoảng cách), thay vì 368 range bin; cách sắp xếp này được suy ra từ dữ liệu và không có tài liệu xác nhận. Mọi lựa chọn chỉ dựa trên các luồng train, và mọi bước xử lý đều chạy offline trên luồng hoàn chỉnh. Các luồng validation (thẩm định) được để dành cho đánh giá cuối. Mốc cần vượt là baseline năng lượng của ban tổ chức, với F1 sự kiện trung bình 0.315 trên validation.
 \end{abstract}
 
 % =====================================================================
@@ -48,7 +48,7 @@ Báo cáo này trình bày bài toán UWB FallTrack của ABC Challenge 2027: t�
 
 Té ngã là một trong những nguyên nhân gây chấn thương hàng đầu ở người cao tuổi, và người không tự đứng dậy được sau khi ngã cần được hỗ trợ nhanh. Radar UWB có thể giám sát một căn phòng mà không cần camera hay thiết bị đeo trên người, nên bảo vệ được sự riêng tư và không phụ thuộc vào việc người dùng có nhớ đeo thiết bị hay không.
 
-Bài toán yêu cầu \emph{phát hiện té ngã kèm định vị thời gian} trong một bản ghi liên tục. Một luồng là chuỗi các frame radar
+Bài toán yêu cầu \emph{phát hiện té ngã kèm định vị thời gian} trong một bản ghi liên tục. Một luồng là chuỗi các frame radar (khung tín hiệu: mỗi frame là kết quả một lần đo)
 \[
   X \in \mathbb{R}^{R \times T \times B}, \qquad R = 3 \text{ radar},\; B = 368 \text{ giá trị mỗi frame},
 \]
@@ -58,18 +58,18 @@ lấy mẫu ở $f_s = 50$~Hz, nên một luồng 30 phút có khoảng $T \appr
 \]
 trong đó số cú ngã $K$ không biết trước.
 
-\paragraph{Thế nào là một cú ngã.} Theo ban tổ chức, cú ngã bắt đầu khi người bắt đầu chuyển động ngã và kết thúc khi người đã nằm ổn định trên sàn. Khoảng thời gian nằm trên sàn sau đó \emph{không} thuộc cú ngã. Các cú ngã được gán nhãn dài trung bình 1.9~giây (trung vị 1.7~giây, từ 0.5 đến 5.0~giây).
+\paragraph{Thế nào là một cú ngã.} Theo ban tổ chức~\cite{abc2027}, cú ngã bắt đầu khi người bắt đầu chuyển động ngã và kết thúc khi người đã nằm ổn định trên sàn. Khoảng thời gian nằm trên sàn sau đó \emph{không} thuộc cú ngã. Các cú ngã được gán nhãn dài trung bình 1.9~giây (trung vị 1.7~giây, từ 0.5 đến 5.0~giây).
 
 \paragraph{Đầu vào của mô hình.} Lúc kiểm tra chỉ có tín hiệu radar. Mô hình nhận $X$ và thời điểm của từng frame, ngoài ra không có gì khác: không có nhãn hoạt động, không có thông tin về vị trí các chỗ nối giữa các bản ghi.
 
 \paragraph{Khó khăn.}
 \begin{itemize}
-  \item \textbf{Sự kiện ngắn trong luồng dài.} Cú ngã chỉ chiếm khoảng 3\% số frame; phần còn lại là sinh hoạt hằng ngày, nên rất dễ báo động nhầm.
+  \item \textbf{Sự kiện ngắn trong luồng dài.} Cú ngã chỉ chiếm khoảng 3\% số frame; phần còn lại là sinh hoạt hằng ngày, nên dễ báo động nhầm.
   \item \textbf{Hoạt động dễ nhầm.} Ngồi xuống, nằm xuống ngủ hay cúi người xỏ giày cũng tạo ra chuyển động lớn và nhanh.
-  \item \textbf{Biên không chắc chắn.} Đồng hồ của radar có độ phân giải một giây, nên thời điểm bắt đầu và kết thúc được gán nhãn sai lệch $\pm 0.5$ đến 1~giây, một phần đáng kể so với cú ngã dài 2~giây.
+  \item \textbf{Biên không chắc chắn.} Đồng hồ của radar có độ phân giải một giây, nên thời điểm bắt đầu và kết thúc được gán nhãn sai lệch $\pm 0.5$ đến 1~giây~\cite{abc2027}, một phần đáng kể so với cú ngã dài 2~giây.
   \item \textbf{Bản ghi chất lượng thấp.} Một số cú ngã, chủ yếu thuộc một trong ba bộ dữ liệu té ngã, có phản hồi radar yếu và bị gắn cờ chất lượng thấp hoặc cần xem lại.
   \item \textbf{Chỗ nối nhân tạo.} Mỗi luồng ghép từ nhiều bản ghi có nền tĩnh khác nhau; mỗi chỗ nối là một thay đổi đột ngột của tín hiệu nhưng không phải cú ngã.
-  \item \textbf{Người mới.} Tập train, validation và test dùng những người khác nhau.
+  \item \textbf{Người mới.} Tập train (huấn luyện), validation (thẩm định) và test (kiểm tra) dùng những người khác nhau.
 \end{itemize}
 
 % =====================================================================
@@ -80,7 +80,7 @@ Mô hình nhận toàn bộ một luồng $X$ và trả về danh sách các cú
 \begin{enumerate}
   \item \textbf{Tìm được mọi cú ngã:} độ phủ (recall) cao trên các cú ngã được đánh giá của mỗi luồng.
   \item \textbf{Ít báo động nhầm:} không được báo hoạt động sinh hoạt, chỗ nối giữa các bản ghi, hay người nằm yên sau khi ngã là cú ngã.
-  \item \textbf{Định vị đúng thời gian:} một dự đoán chỉ được tính là đúng khi tỉ lệ giao trên hợp theo thời gian (tIoU) với khoảng thật đủ lớn. Hiệu năng được tóm tắt bằng F1 theo sự kiện, lấy trung bình ở các ngưỡng tIoU 0.1, 0.3 và 0.5. Vì cú ngã chỉ dài khoảng 2~giây, đạt tIoU~0.5 đòi hỏi biên chính xác tới vài phần mười giây.
+  \item \textbf{Định vị đúng thời gian:} một dự đoán chỉ được tính là đúng khi tỉ lệ giao trên hợp theo thời gian (tIoU) với khoảng thật đủ lớn. Hiệu năng được tóm tắt bằng F1 theo sự kiện, lấy trung bình ở các ngưỡng tIoU 0.1, 0.3 và 0.5. Cú ngã ngắn (trung vị 1.8~giây với các cú ngã train được đánh giá), nên sai số biên ảnh hưởng nhiều. Với cú ngã dài $L$, một dự đoán đúng độ dài nhưng lệch $s$ giây có $\text{tIoU} = (L-s)/(L+s)$, chỉ đạt 0.5 khi $s \le L/3$, khoảng 0.6~giây với $L = 1.8$~giây; một dự đoán bao trọn cú ngã nhưng dài hơn $d$ giây có $\text{tIoU} = L/(L+d)$, chỉ đạt 0.5 khi $d \le L$. Các dung sai này cùng cỡ với sai lệch $\pm 0.5$--1~giây của nhãn.
   \item \textbf{Cho điểm tin cậy có ý nghĩa,} để xếp hạng các dự đoán và chọn ngưỡng trên các luồng train.
   \item \textbf{Tổng quát hoá cho người mới,} vì tập test dùng những người chưa xuất hiện khi huấn luyện.
 \end{enumerate}
@@ -98,25 +98,25 @@ Hai baseline của ban tổ chức cho mốc so sánh, theo kết quả ban tổ
 \end{tabularx}
 \end{center}
 
-Baseline theo cửa sổ phát hiện được nhiều cú ngã (F1 0.59 ở tIoU 0.1) nhưng đặt biên kém: một cửa sổ 4~giây bao quanh cú ngã 2~giây không thể vượt tIoU khoảng 0.4. Điều này dẫn tới hướng tiếp cận dự kiến: dự đoán xác suất té ngã cho từng frame, rồi chuyển điểm theo frame thành các khoảng thời gian bằng cách đặt ngưỡng, gộp các đoạn gần nhau và tinh chỉnh biên.
+Baseline theo cửa sổ phát hiện được nhiều cú ngã (F1 0.59 ở tIoU 0.1) nhưng đặt biên kém: một cửa sổ 4~giây bao trọn cú ngã dài $L$ có $\text{tIoU} = L/4$, tức 0.5 với cú ngã 2~giây nhưng chỉ 0.45 với cú ngã train được đánh giá có độ dài trung vị (1.8~giây); chỉ 43\% số cú ngã này dài từ 2~giây trở lên, và cửa sổ bị lệch thì còn kém hơn. Điều này dẫn tới hướng tiếp cận dự kiến: dự đoán xác suất té ngã cho từng frame, rồi chuyển điểm theo frame thành các khoảng thời gian bằng cách đặt ngưỡng, gộp các đoạn gần nhau và tinh chỉnh biên.
 
 % =====================================================================
 \section{Mô tả dữ liệu}
 
 \subsection{Nguồn gốc}
 
-Dữ liệu đến từ phòng thí nghiệm LIARA, Đại học Québec tại Chicoutimi (UQAC). Các bản ghi được thực hiện trong một căn hộ có gắn cảm biến, rộng khoảng 40~m$^2$, với ba radar UWB Novelda XeThru X4M200 (số hiệu 29171, 29444 và 30722) gắn trên tường. Mỗi radar đo đáp ứng xung của kênh truyền (CIR), tức là căn phòng phản xạ xung radar mạnh đến đâu ở từng khoảng cách. Ba radar được căn trên cùng một lưới thời gian 50~Hz.
+Dữ liệu đến từ phòng thí nghiệm LIARA, Đại học Québec tại Chicoutimi (UQAC)~\cite{abc2027}. Các bản ghi được thực hiện trong một căn hộ có gắn cảm biến, rộng khoảng 40~m$^2$, với ba radar UWB Novelda XeThru X4M200 (số hiệu 29171, 29444 và 30722) gắn trên tường. Mỗi radar đo đáp ứng xung của kênh truyền (CIR), tức là căn phòng phản xạ xung radar mạnh đến đâu ở từng khoảng cách; mỗi mức khoảng cách gọi là một range bin (ô khoảng cách). Ba radar được căn trên cùng một lưới thời gian 50~Hz~\cite{abc2027}.
 
 Dữ liệu gốc gồm hai bộ riêng biệt:
 \begin{itemize}
-  \item \textbf{Té ngã:} bốn kiểu ngã mô phỏng (\texttt{Chute01}--\texttt{Chute04}) thực hiện trên tấm đệm ở ba vị trí cố định, chia làm ba bộ dữ liệu, cùng với các bản ghi hành động khác và phòng trống;
-  \item \textbf{Sinh hoạt hằng ngày (ADL):} 15 hoạt động, ví dụ nấu mì, pha trà, rửa bát, đánh răng, ăn uống, đọc sách, dùng máy tính, đi lại, xỏ giày và ngủ.
+  \item \textbf{Té ngã}~\cite{maitre2021,imbeault2023}: bốn kiểu ngã mô phỏng (\texttt{Chute01}--\texttt{Chute04}) thực hiện trên tấm đệm ở ba vị trí cố định, chia làm ba bộ dữ liệu, cùng với các bản ghi hành động khác và phòng trống;
+  \item \textbf{Sinh hoạt hằng ngày (ADL)}~\cite{abudalfa2025trpro,abudalfa2025apin}: 15 hoạt động, ví dụ nấu mì, pha trà, rửa bát, đánh răng, ăn uống, đọc sách, dùng máy tính, đi lại, xỏ giày và ngủ.
 \end{itemize}
-Hai bộ có người tham gia khác nhau, và việc chia train/validation/test tách người tham gia bên trong mỗi bộ. Dữ liệu được phát hành theo giấy phép CC~BY-NC~4.0. Luật cuộc thi cấm dùng các bản ghi gốc của LIARA, nên mọi phân tích đều làm trên các luồng đã công bố.
+Hai bộ có người tham gia khác nhau, và việc chia train/validation/test tách người tham gia bên trong mỗi bộ. Dữ liệu được phát hành theo giấy phép CC~BY-NC~4.0~\cite{abc2027}. Luật cuộc thi cấm dùng các bản ghi gốc của LIARA, nên mọi phân tích đều làm trên các luồng đã công bố.
 
 \subsection{Các luồng liên tục}
 
-Ban tổ chức tạo các luồng liên tục bằng cách ghép nối các đoạn cắt từ bản ghi gốc: bản ghi hoạt động được cắt ở vị trí ngẫu nhiên, bản ghi té ngã được cắt với lề ngẫu nhiên quanh cú ngã, và hai đoạn liên tiếp được nối bằng một đoạn chuyển trộn (crossfade) 0.2~giây để bản thân chỗ nối không làm lộ cú ngã. Mỗi luồng dài khoảng 30~phút.
+Ban tổ chức tạo các luồng liên tục bằng cách ghép nối các đoạn cắt từ bản ghi gốc: bản ghi hoạt động được cắt ở vị trí ngẫu nhiên, bản ghi té ngã được cắt với lề ngẫu nhiên quanh cú ngã, và hai đoạn liên tiếp được nối bằng một đoạn chuyển trộn (crossfade) 0.2~giây để bản thân chỗ nối không làm lộ cú ngã~\cite{abc2027}. Mỗi luồng dài khoảng 30~phút.
 
 \begin{center}
 \begin{tabular}{lrrrrr}
@@ -135,89 +135,23 @@ Một cú ngã bị \emph{gắn cờ} khi bị đánh dấu chất lượng th�
 
 Để tập validation vẫn là một phép ước lượng hiệu năng độc lập, chúng tôi tuân theo một quy tắc: \textbf{mọi lựa chọn thiết kế chỉ dựa trên 13 luồng train}. Quy tắc này áp dụng cho việc chọn bước tiền xử lý, tham số của từng bước, thống kê chuẩn hoá, và sau này là chọn mô hình và ngưỡng. 5 luồng validation không được dùng để chọn hay tinh chỉnh bất cứ điều gì; chúng được để dành cho đánh giá cuối.
 
-So sánh giữa các phương pháp dùng cả 13 luồng train. Các kiểm chứng chi tiết dùng hai luồng train có frame lặp nặng nhất, \texttt{train\_02} (chuỗi lặp dài nhất) và \texttt{train\_04} (lặp nhiều nhất), chọn bằng cách xếp hạng 13 luồng train theo ba chỉ số về frame lặp (mục~\ref{sec:preprocess}, Hình~\ref{fig:repstreams}): nếu kết luận đúng ở đó thì sẽ đúng ở các luồng còn lại. Cả hai đều là luồng đầy đủ, có 17 và 16 cú ngã được đánh giá, đủ bốn kiểu ngã, ba bộ dữ liệu té ngã và 15 hoạt động sinh hoạt. Các phiên bản trước của những kiểm chứng này từng chạy trên luồng validation; quá trình chuyển đổi được ghi lại trong \texttt{docs/train\_only\_redesign.md}. Không có lựa chọn tiền xử lý nào thay đổi.
+So sánh giữa các phương pháp dùng cả 13 luồng train. Các phân tích chi tiết dùng hai luồng train có frame lặp nặng nhất, \texttt{train\_02} (chuỗi lặp dài nhất) và \texttt{train\_04} (lặp nhiều nhất), chọn bằng cách xếp hạng 13 luồng train theo ba chỉ số về frame lặp (mục~\ref{sec:step1}, Hình~\ref{fig:repstreams}), để xem xét từng bước ở nơi frame lặp nặng nhất. Cả hai đều là luồng đầy đủ, có 17 và 16 cú ngã được đánh giá, đủ bốn kiểu ngã, ba bộ dữ liệu té ngã và 15 hoạt động sinh hoạt. Các phiên bản trước của những phân tích này từng chạy trên luồng validation; quá trình chuyển đổi được ghi lại trong \texttt{docs/train\_only\_redesign.md}. Không có lựa chọn tiền xử lý nào thay đổi.
 
 Số liệu validation duy nhất trong báo cáo là điểm baseline của ban tổ chức ở mục~2: đó là kết quả họ công bố, dùng làm mốc tham chiếu bên ngoài.
 
 \subsection{Các file được sử dụng}
 
-Mô hình và phần phân tích dùng ba file trong gói dữ liệu. Các ví dụ dưới đây là giá trị thật lấy từ luồng huấn luyện \texttt{train\_00}.
-
-\paragraph{\texttt{streams/\{train,val\}/stream\_XX.h5}: tín hiệu radar.}
-Mỗi luồng là một file HDF5; file \texttt{streams/train/stream\_00.h5} là luồng \texttt{train\_00}, tương tự cho tới \texttt{train\_12} và \texttt{val\_04}. Mỗi file chứa ba mảng và bốn thuộc tính:
-
-\begin{center}\small
-\begin{tabularx}{\linewidth}{L{2.5cm}L{2.3cm}YL{3.6cm}}
-  \toprule
-  Trường & Kiểu, shape & Nội dung & Ví dụ (\texttt{train\_00}) \\
-  \midrule
-  \texttt{cir} & float32, $(3, T, 368)$ &
-    Tín hiệu radar: radar $\times$ frame $\times$ giá trị. Giá trị rất nhỏ, khoảng $\pm 0.01$. Phân tích của chúng tôi cho thấy giá trị 0--183 và 184--367 là thành phần I và Q của 184 ô khoảng cách (chi tiết ở mục tiền xử lý). &
-    $T = 88\,117$; \texttt{cir[0, 0, 0:4]} = 0.00168, 0.00157, 0.00310, 0.00367 \\
-  \texttt{t} & float64, $(T,)$ &
-    Thời điểm của từng frame, tính bằng giây từ đầu luồng, bước 0.02~giây (50~Hz). &
-    0.00, 0.02, 0.04, \dots, 1762.32 \\
-  \texttt{radar\_serials} & int32, $(3,)$ &
-    Số hiệu của radar ứng với từng chỉ số trên trục đầu tiên của \texttt{cir}. &
-    29171, 29444, 30722 \\
-  thuộc tính & số / chữ &
-    \texttt{split}, \texttt{stream\_index}, \texttt{seed} của bộ sinh luồng, độ dài đoạn chuyển trộn \texttt{fade\_s} (giây). &
-    \texttt{train}, 0, 2027, 0.2 \\
-  \bottomrule
-\end{tabularx}
-\end{center}
-
-\paragraph{\texttt{streams\_events.csv}: nhãn té ngã.}
-Mỗi dòng là một cú ngã được gán nhãn, tổng cộng 478 dòng (359 train, 119 validation). Các cột đánh dấu $^\dagger$ được dùng để tạo nhãn theo frame hoặc để quyết định cú ngã nào được đánh giá.
-
-\begin{center}\small
-\begin{tabularx}{\linewidth}{L{3.1cm}L{1.5cm}YL{3.6cm}}
-  \toprule
-  Cột & Kiểu & Nội dung & Ví dụ \\
-  \midrule
-  \texttt{stream\_id}$^\dagger$ & chữ & Luồng chứa cú ngã. & \texttt{train\_00} \\
-  \texttt{event\_id} & chữ & Mã cú ngã; trùng với \texttt{segment\_id} của đoạn té ngã trong \texttt{streams\_composition.csv}. & \texttt{train\_00\_0017} \\
-  \texttt{t\_start}$^\dagger$, \texttt{t\_end}$^\dagger$ & số thực (giây) & Thời điểm bắt đầu và kết thúc cú ngã trong luồng. & 193.520, 195.580 \\
-  \texttt{fall\_type} & chữ & Kiểu ngã, từ \texttt{Chute01} đến \texttt{Chute04}. & \texttt{Chute03} \\
-  \texttt{quality}$^\dagger$ & chữ & \texttt{normal}, hoặc \texttt{low} khi phản hồi radar dưới ngưỡng của ban tổ chức. & \texttt{normal} \\
-  \texttt{needs\_review}$^\dagger$ & đúng/sai & Biên của cú ngã còn cần ban tổ chức kiểm tra lại. & \texttt{false} \\
-  \texttt{ignore}$^\dagger$ & đúng/sai & Vùng bỏ qua khi chấm điểm; bằng \texttt{false} ở mọi cú ngã đã công bố. & \texttt{false} \\
-  \texttt{dataset} & chữ & Bộ dữ liệu té ngã chứa bản ghi gốc. & \texttt{Dataset 3} \\
-  \texttt{source\_path} & chữ & Bản ghi gốc. Không dùng. & \texttt{falls/\allowbreak Dataset~3/\allowbreak Test\_P3\_3/\allowbreak Chute03\_152.json} \\
-  \texttt{source\_t\_start}, \texttt{source\_t\_end} & số thực (giây) & Biên cú ngã trong bản ghi gốc. Không dùng. & 4.500, 6.560 \\
-  \bottomrule
-\end{tabularx}
-\end{center}
-
-Một cú ngã được đánh giá khi \texttt{quality} là \texttt{normal}, đồng thời \texttt{needs\_review} và \texttt{ignore} đều là \texttt{false}; ngược lại nó bị \emph{gắn cờ}. Frame $t$ có nhãn 1 khi nằm giữa \texttt{t\_start} và \texttt{t\_end} của một cú ngã được đánh giá.
-
-\paragraph{\texttt{streams\_composition.csv}: cách ghép từng luồng.}
-Mỗi dòng là một đoạn gốc, tổng cộng 2\,346 dòng cho các luồng train và validation: 1\,844 đoạn sinh hoạt, 478 đoạn té ngã và 24 đoạn khác. File này chỉ dùng để phân tích và không có cho các luồng test.
-
-\begin{center}\small
-\begin{tabularx}{\linewidth}{L{3.1cm}L{1.5cm}YL{3.6cm}}
-  \toprule
-  Cột & Kiểu & Nội dung & Ví dụ \\
-  \midrule
-  \texttt{stream\_id} & chữ & Luồng chứa đoạn. & \texttt{train\_00} \\
-  \texttt{segment\_id} & chữ & Mã của đoạn. & \texttt{train\_00\_0017} \\
-  \texttt{kind} & chữ & \texttt{adl} (sinh hoạt), \texttt{fall} (té ngã), hoặc \texttt{other} (hành động khác hoặc phòng trống). & \texttt{fall} \\
-  \texttt{label} & chữ & Tên hoạt động bằng tiếng Pháp (ví dụ \texttt{Faire\_pates}: nấu mì), kiểu ngã, \texttt{Autre} hoặc \texttt{Empty}. & \texttt{Chute03} \\
-  \texttt{dataset} & chữ & Bộ dữ liệu té ngã; để trống với đoạn sinh hoạt. & \texttt{Dataset 3} \\
-  \texttt{t\_start}, \texttt{t\_end} & số thực (giây) & Vị trí của đoạn trong luồng. Hai đoạn liên tiếp chồng lên nhau 0.2~giây do chuyển trộn. & 189.020, 202.500 \\
-  \texttt{path} & chữ & Bản ghi gốc. Không dùng. & \texttt{falls/\allowbreak Dataset~3/\allowbreak Test\_P3\_3/\allowbreak Chute03\_152.json} \\
-  \texttt{source\_t0}, \texttt{source\_t1} & số thực (giây) & Phần của bản ghi gốc được lấy ra. & 0.000, 13.473 \\
-  \bottomrule
-\end{tabularx}
-\end{center}
-
-\paragraph{Hai bảng liên kết với nhau thế nào.} Cú ngã \texttt{train\_00\_0017} (193.520--195.580~giây) nằm bên trong đoạn té ngã có cùng mã (189.020--202.500~giây): đoạn này có thêm 4.5~giây ngữ cảnh trước cú ngã và 6.9~giây sau đó, khi người đang nằm trên sàn. Chỗ nối giữa hai đoạn là nơi \texttt{t\_end} của đoạn này chồng lên \texttt{t\_start} của đoạn sau; ví dụ đoạn sinh hoạt \texttt{train\_00\_0000} (\texttt{Faire\_pates}) kết thúc ở 10.940~giây, còn đoạn kế tiếp bắt đầu ở 10.740~giây.
-
+Mô hình và phần phân tích dùng ba file trong gói dữ liệu; Phụ lục~\ref{app:files} mô tả từng trường kèm giá trị thật lấy từ \texttt{train\_00}.
+\begin{itemize}
+  \item \texttt{streams/\{train,val\}/stream\_XX.h5}: tín hiệu radar của một luồng, gồm mảng \texttt{cir} shape $(3, T, 368)$ (float32, giá trị khoảng $\pm 0.01$), thời điểm từng frame \texttt{t} (bước 0.02~giây) và số hiệu các radar.
+  \item \texttt{streams\_events.csv}: mỗi dòng là một cú ngã được gán nhãn (478 dòng), gồm luồng chứa nó, thời điểm bắt đầu và kết thúc, kiểu ngã, bộ dữ liệu té ngã và các cờ chất lượng. Một cú ngã được \emph{đánh giá} khi \texttt{quality} là \texttt{normal}, đồng thời \texttt{needs\_review} và \texttt{ignore} đều là \texttt{false}; ngược lại nó bị \emph{gắn cờ}. Frame $t$ có nhãn 1 khi nằm giữa \texttt{t\_start} và \texttt{t\_end} của một cú ngã được đánh giá.
+  \item \texttt{streams\_composition.csv}: mỗi dòng là một đoạn gốc (2\,346 dòng), gồm loại đoạn (sinh hoạt, té ngã hay khác), nhãn và vị trí trong luồng; chỗ nối giữa hai bản ghi là nơi hai đoạn liên tiếp chồng lên nhau. File này chỉ dùng để phân tích và không có cho các luồng test.
+\end{itemize}
 Thư mục \texttt{segments/}, chứa các bản ghi gốc đã căn chỉnh dùng để tạo luồng, không được sử dụng.
 
 \subsection{Mã nguồn ban tổ chức cung cấp}
 
-Gói dữ liệu còn kèm một thư viện Python, \texttt{abc2027}, và một notebook khởi đầu:
+Gói dữ liệu còn kèm một thư viện Python, \texttt{abc2027}, và một notebook khởi đầu~\cite{abc2027}:
 
 \begin{center}
 \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.7cm}X}
@@ -241,14 +175,37 @@ Chúng tôi dùng bộ chấm điểm qua một lớp bọc chấm riêng từng
 \input{preprocess_vi.tex}
 
 % =====================================================================
-\section*{Tài liệu tham khảo}
-\begin{flushleft}
-\begin{itemize}[label={}]
-  \item Maitre, Bouchard và Gaboury, IEEE Journal of Biomedical and Health Informatics, 2021. \href{https://doi.org/10.1109/JBHI.2020.3027967}{doi:10.1109/JBHI.2020.3027967}
-  \item Imbeault-Nepton et al., GoodIT 2023. \href{https://doi.org/10.1145/3582515.3609535}{doi:10.1145/3582515.3609535}
-  \item Abudalfa và Bouchard, Transportation Research Procedia, 2025. \href{https://doi.org/10.1016/j.trpro.2025.03.039}{doi:10.1016/j.trpro.2025.03.039}
-  \item Abudalfa và Bouchard, Applied Intelligence, 2025. \href{https://doi.org/10.1007/s10489-024-06156-9}{doi:10.1007/s10489-024-06156-9}
-\end{itemize}
-\end{flushleft}
+% =====================================================================
+\section{Thảo luận và hạn chế}\label{sec:discussion}
+
+\paragraph{Bằng chứng cho thấy được gì.} Các lựa chọn tiền xử lý dựa trên phân tích dữ liệu và trên các thước đo xếp hạng theo frame (AUC và độ chính xác trung bình) của một điểm số tự thiết kế, năng lượng chuyển động. Các thước đo này so sánh đầu vào rẻ và không cần mô hình, nhưng không cho thấy một bộ phát hiện sẽ tìm và định vị cú ngã tốt hơn. Vì vậy bước tiếp theo là một bộ phát hiện sự kiện đơn giản với quy trình đánh giá cố định, dùng để so sánh lần lượt từng biến thể: có và không nội suy; hiệu frame, EMA hoặc cả hai; giữ 368 giá trị gốc hoặc dùng 184 biên độ; có và không cắt bin mép, gộp bin và nén log. Mỗi biến thể sẽ được chấm bằng F1 sự kiện ở tIoU 0.1, 0.3 và 0.5, số báo động nhầm mỗi giờ và sai số biên. Cho đến lúc đó, các lựa chọn ở mục~\ref{sec:preprocess} vẫn là tạm thời.
+
+\paragraph{Định dạng tín hiệu chưa có tài liệu.} Cách sắp xếp I/Q của 368 giá trị được suy ra từ dữ liệu. Năm phép phân tích phù hợp với nó nhưng không phép nào là chứng minh, và gói dữ liệu không có tài liệu định dạng nào xác nhận~\cite{abc2027}. Biến thể giữ nguyên 368 giá trị giúp quy trình không phụ thuộc vào giả thuyết này.
+
+\paragraph{Phạm vi của các phân tích.} Các phân tích chi tiết dùng hai luồng train, được chọn vì bị frame lặp ảnh hưởng nặng nhất; chỉ các so sánh giữa phương pháp mới dùng cả 13 luồng train. Mọi bước xử lý đều chạy offline trên luồng hoàn chỉnh (mục~\ref{sec:preprocess}); phiên bản online sẽ phải giới hạn phần nhìn trước của phép nội suy và phép làm mượt.
+
+\paragraph{Việc dùng các luồng validation.} Các luồng validation đã được xem trong giai đoạn khám phá ban đầu, trước khi áp dụng quy tắc ở mục~\ref{sec:protocol}. Khi làm lại các phân tích trên luồng train, không có lựa chọn tiền xử lý nào thay đổi, nhưng các luồng validation không còn hoàn toàn ``chưa được nhìn thấy''. Từ nay, việc chọn mô hình sẽ dùng kiểm tra chéo theo luồng bên trong tập train.
+
+\paragraph{Ngã mô phỏng và vị trí cố định.} Các cú ngã được mô phỏng trên tấm đệm ở ba vị trí cố định, còn các hoạt động được ghi ở những chỗ khác trong căn hộ. Theo ban tổ chức, cửa sổ ngay trước cú ngã vẫn dễ phân biệt với hoạt động sinh hoạt nhờ hồ sơ tĩnh của nó~\cite{abc2027}. Vì vậy mô hình có thể học người đang ở \emph{đâu} thay vì người chuyển động \emph{thế nào}, và điều đó sẽ không áp dụng được cho cú ngã thật. Kênh EMA giữ lại một phần thông tin tĩnh này, nên bộ phát hiện sẽ cần được kiểm tra xem có dựa vào ``lối tắt'' này không, ví dụ bằng cách so chuyển động trước cú ngã với chuyển động trong các hoạt động ở vị trí tương tự.
+
+\paragraph{Chỗ nối nhân tạo.} Các luồng được ghép từ những bản ghi riêng biệt. Đoạn chuyển trộn ở chỗ nối dài 0.2~giây, và bộ sinh luồng rút ngắn nó, có khi thành một chỗ cắt thẳng, khi cú ngã bắt đầu gần chỗ nối~\cite{abc2027}. Hiệu frame làm yếu các chỗ nối, nhưng chúng vẫn là nguồn báo động nhầm dễ xảy ra nhất. Bản ghi liên tục thật không có những chỗ nối như vậy, nên kết quả trên chỗ nối nói lên rất ít về sử dụng thực tế.
+
+\paragraph{Nhãn và số cú ngã.} Biên cú ngã sai lệch $\pm 0.5$ đến 1~giây~\cite{abc2027}, xấp xỉ dung sai cần để đạt tIoU~0.5 (mục~2). Với bộ chấm điểm chính thức và các cú ngã bị gắn cờ được bỏ qua, có 186 cú ngã train và 67 cú ngã validation được đánh giá; 173 và 52 cú bị gắn cờ, nhiều cú trong số đó thuộc bộ té ngã thứ~3, nơi phản hồi radar thường yếu. Trên validation, một cú ngã làm recall thay đổi 1.5 điểm phần trăm, nên các khác biệt nhỏ giữa phương pháp sẽ không có ý nghĩa thống kê. Tập train, validation và test cũng dùng những người khác nhau, và danh tính người tham gia không được đồng bộ giữa bộ té ngã và bộ sinh hoạt~\cite{abc2027}.
+
+% =====================================================================
+{\raggedright
+\renewcommand{\refname}{Tài liệu tham khảo}
+\begin{thebibliography}{9}
+  \bibitem{abc2027} Ban tổ chức ABC 2027 UWB FallTrack, \emph{UWB FallTrack training package, version~1}: \texttt{README.md} và thư viện Python \texttt{abc2027} (bộ chấm điểm, baseline, loại nền, gán nhãn và tạo luồng). LIARA, UQAC, 2026. CC~BY-NC~4.0.
+  \bibitem{maitre2021} Maitre, Bouchard và Gaboury, IEEE Journal of Biomedical and Health Informatics, 2021. \href{https://doi.org/10.1109/JBHI.2020.3027967}{doi:10.1109/JBHI.2020.3027967}
+  \bibitem{imbeault2023} Imbeault-Nepton et al., GoodIT 2023. \href{https://doi.org/10.1145/3582515.3609535}{doi:10.1145/3582515.3609535}
+  \bibitem{abudalfa2025trpro} Abudalfa và Bouchard, Transportation Research Procedia, 2025. \href{https://doi.org/10.1016/j.trpro.2025.03.039}{doi:10.1016/j.trpro.2025.03.039}
+  \bibitem{abudalfa2025apin} Abudalfa và Bouchard, Applied Intelligence, 2025. \href{https://doi.org/10.1007/s10489-024-06156-9}{doi:10.1007/s10489-024-06156-9}
+\end{thebibliography}
+}
+
+% =====================================================================
+\appendix
+\input{appendix_vi.tex}
 
 \end{document}
