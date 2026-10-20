@@ -57,7 +57,7 @@ sampled at $f_s = 50$~Hz, so a 30-minute stream has about $T \approx 88\,000$ fr
 \]
 where $K$ is not known in advance.
 
-\paragraph{What counts as a fall.} According to the organisers~\cite{abc2027}, a fall starts at the onset of the movement and ends when the person is stable on the floor. Time spent lying on the floor afterwards is \emph{not} part of the fall. Annotated falls last 1.9~s on average (median 1.7~s, range 0.5--5.0~s).
+\paragraph{What counts as a fall.} According to the organisers~\cite{abc2027}, a fall starts at the onset of the movement and ends when the person is stable on the floor. Time spent lying on the floor afterwards is \emph{not} part of the fall. On the 13 training streams, annotated falls last 1.8~s on average (median 1.7~s, range 0.5--5.0~s).
 
 \paragraph{Input of the model.} Only the radar signal is available at test time. The model receives $X$ and the frame times, nothing else: no activity labels, no information on where recordings were joined.
 
@@ -136,7 +136,7 @@ To keep the validation streams an independent estimate of performance, we follow
 
 Comparisons between methods use all 13 training streams. Detailed analyses use the two training streams where repeated frames are worst, \texttt{train\_02} (longest runs of copies) and \texttt{train\_04} (most copies), chosen by ranking the 13 training streams on three repetition measures (Section~\ref{sec:step1}, Figure~\ref{fig:repstreams}), so that each step is examined where the copies are most severe. Both are full streams with 17 and 16 evaluated falls covering the four fall types, the three fall datasets and all 15 daily activities. Earlier versions of these analyses were run on validation streams; the record of the change is in \texttt{docs/train\_only\_redesign.md}. No preprocessing choice changed.
 
-The only validation numbers in this report are the organisers' baseline scores in Section~2, which are their published results and serve as an external reference.
+Apart from the size of each split (number of streams, duration and falls, Section~3.2), the only validation numbers in this report are the organisers' baseline scores in Section~2, which are their published results and serve as an external reference.
 
 \subsection{Files used}
 
@@ -187,9 +187,9 @@ We use the evaluator through a wrapper that scores one split at a time with flag
 
 \paragraph{Simulated falls and fixed positions.} Falls were simulated on a mat at three fixed positions, while activities were recorded elsewhere in the apartment. According to the organisers, the window just before a fall is still easy to tell from activities~\cite{abc2027}. A model could therefore learn \emph{where} a person is rather than \emph{how} they move, which would not transfer to real falls. The EMA channel keeps part of this static information, so the detector will have to be checked for this shortcut, for example by comparing the motion before falls with the motion during activities at similar positions.
 
-\paragraph{Synthetic joins.} The streams are concatenations of separate recordings. The crossfade at a join lasts 0.2~s, but the stream generator shortens it when a fall starts at the join~\cite{abc2027}. On the training and validation streams, 26 of the 2\,328 joins are shorter than 0.2~s, 24 of them hard cuts; at each of them a fall starts, and all 26 falls are flagged as needing review. They are ignore zones in scoring, but if flagged falls are used for training, a model could learn that a hard cut marks the start of a fall. The frame difference weakens the joins, but we expect them to remain a major source of false alarms. Real continuous recordings have no such joins, so performance on joins says little about real use.
+\paragraph{Synthetic joins.} The streams are concatenations of separate recordings. The crossfade at a join lasts 0.2~s, but the stream generator shortens it when a fall starts at the join~\cite{abc2027}. On the 13 training streams, 21 of the 1\,745 joins are shorter than 0.2~s, 19 of them hard cuts; at each of them a fall starts, and all 21 falls are flagged as needing review. They are ignore zones in scoring, but if flagged falls are used for training, a model could learn that a hard cut marks the start of a fall. The frame difference weakens the joins, but we expect them to remain a major source of false alarms. Real continuous recordings have no such joins, so performance on joins says little about real use.
 
-\paragraph{Labels and number of falls.} Fall boundaries are uncertain by $\pm 0.5$ to 1~s~\cite{abc2027}, about the tolerance needed to reach tIoU~0.5 (Section~2). With the official evaluator and flagged falls ignored, 186 training falls and 67 validation falls are evaluated; 173 and 52 are flagged, many of them from fall dataset~3, whose recordings often have a weak radar response. On validation, one fall changes the recall by 1.5 percentage points, so small differences between methods will not be significant. Training, validation and test also use different people, and subject identities are not aligned between the fall and activity corpora~\cite{abc2027}.
+\paragraph{Labels and number of falls.} Fall boundaries are uncertain by $\pm 0.5$ to 1~s~\cite{abc2027}, about the tolerance needed to reach tIoU~0.5 (Section~2). With the official evaluator and flagged falls ignored, 186 of the 359 training falls are evaluated; 104 of the 173 flagged falls come from fall dataset~3, whose recordings often have a weak radar response. In a cross-validation over a few training streams, each fold holds only a few dozen evaluated falls, so small differences between methods will not be significant. Training, validation and test also use different people, and subject identities are not aligned between the fall and activity corpora~\cite{abc2027}.
 
 % =====================================================================
 {\raggedright

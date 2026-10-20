@@ -58,7 +58,7 @@ lấy mẫu ở $f_s = 50$~Hz, nên một luồng 30 phút có khoảng $T \appr
 \]
 trong đó số cú ngã $K$ không biết trước.
 
-\paragraph{Thế nào là một cú ngã.} Theo ban tổ chức~\cite{abc2027}, cú ngã bắt đầu khi người bắt đầu chuyển động ngã và kết thúc khi người đã nằm ổn định trên sàn. Khoảng thời gian nằm trên sàn sau đó \emph{không} thuộc cú ngã. Các cú ngã được gán nhãn dài trung bình 1.9~giây (trung vị 1.7~giây, từ 0.5 đến 5.0~giây).
+\paragraph{Thế nào là một cú ngã.} Theo ban tổ chức~\cite{abc2027}, cú ngã bắt đầu khi người bắt đầu chuyển động ngã và kết thúc khi người đã nằm ổn định trên sàn. Khoảng thời gian nằm trên sàn sau đó \emph{không} thuộc cú ngã. Trên 13 luồng train, các cú ngã được gán nhãn dài trung bình 1.8~giây (trung vị 1.7~giây, từ 0.5 đến 5.0~giây).
 
 \paragraph{Đầu vào của mô hình.} Khi chạy trên luồng test chỉ có tín hiệu radar. Mô hình nhận $X$ và thời điểm của từng frame, ngoài ra không có gì khác: không có nhãn hoạt động, không có thông tin về vị trí các chỗ nối giữa các bản ghi.
 
@@ -137,7 +137,7 @@ Một cú ngã bị \emph{gắn cờ} khi bị đánh dấu chất lượng th�
 
 So sánh giữa các phương pháp dùng cả 13 luồng train. Các phân tích chi tiết dùng hai luồng train có frame lặp nặng nhất, \texttt{train\_02} (chuỗi lặp dài nhất) và \texttt{train\_04} (lặp nhiều nhất), chọn bằng cách xếp hạng 13 luồng train theo ba chỉ số về frame lặp (mục~\ref{sec:step1}, Hình~\ref{fig:repstreams}), để xem xét từng bước ở nơi frame lặp nặng nhất. Cả hai đều là luồng đầy đủ, có 17 và 16 cú ngã được đánh giá, đủ bốn kiểu ngã, ba bộ dữ liệu té ngã và 15 hoạt động sinh hoạt. Các phiên bản trước của những phân tích này từng chạy trên luồng validation; quá trình chuyển đổi được ghi lại trong \texttt{docs/train\_only\_redesign.md}. Không có lựa chọn tiền xử lý nào thay đổi.
 
-Số liệu validation duy nhất trong báo cáo là điểm baseline của ban tổ chức ở mục~2: đó là kết quả họ công bố, dùng làm mốc tham chiếu bên ngoài.
+Ngoài kích thước của từng tập (số luồng, thời lượng và số cú ngã, mục~3.2), số liệu validation duy nhất trong báo cáo là điểm baseline của ban tổ chức ở mục~2: đó là kết quả họ công bố, dùng làm mốc tham chiếu bên ngoài.
 
 \subsection{Các file được sử dụng}
 
@@ -188,9 +188,9 @@ Chúng tôi dùng bộ chấm điểm qua một lớp bọc chấm riêng từng
 
 \paragraph{Ngã mô phỏng và vị trí cố định.} Các cú ngã được mô phỏng trên tấm đệm ở ba vị trí cố định, còn các hoạt động được ghi ở những chỗ khác trong căn hộ. Theo ban tổ chức, cửa sổ ngay trước cú ngã vẫn dễ phân biệt với hoạt động sinh hoạt~\cite{abc2027}. Vì vậy mô hình có thể học người đang ở \emph{đâu} thay vì người chuyển động \emph{thế nào}, và điều đó sẽ không áp dụng được cho cú ngã thật. Kênh EMA giữ lại một phần thông tin tĩnh này, nên bộ phát hiện sẽ cần được kiểm tra xem có dựa vào ``lối tắt'' này không, ví dụ bằng cách so chuyển động trước cú ngã với chuyển động trong các hoạt động ở vị trí tương tự.
 
-\paragraph{Chỗ nối nhân tạo.} Các luồng được ghép từ những bản ghi riêng biệt. Đoạn chuyển trộn ở chỗ nối dài 0.2~giây, nhưng bộ sinh luồng rút ngắn nó khi cú ngã bắt đầu ngay tại chỗ nối~\cite{abc2027}. Trên các luồng train và validation, 26 trong 2\,328 chỗ nối ngắn hơn 0.2~giây, trong đó 24 chỗ là cắt thẳng; tại mỗi chỗ đều có một cú ngã bắt đầu, và cả 26 cú ngã này đều bị gắn cờ cần xem lại. Khi chấm điểm, chúng là vùng bỏ qua, nhưng nếu dùng các cú ngã bị gắn cờ để huấn luyện, mô hình có thể học rằng một chỗ cắt thẳng đánh dấu lúc bắt đầu ngã. Hiệu frame làm yếu các chỗ nối, nhưng chúng tôi dự kiến chúng vẫn là một nguồn báo động nhầm lớn. Bản ghi liên tục thật không có những chỗ nối như vậy, nên kết quả trên chỗ nối nói lên ít về sử dụng thực tế.
+\paragraph{Chỗ nối nhân tạo.} Các luồng được ghép từ những bản ghi riêng biệt. Đoạn chuyển trộn ở chỗ nối dài 0.2~giây, nhưng bộ sinh luồng rút ngắn nó khi cú ngã bắt đầu ngay tại chỗ nối~\cite{abc2027}. Trên 13 luồng train, 21 trong 1\,745 chỗ nối ngắn hơn 0.2~giây, trong đó 19 chỗ là cắt thẳng; tại mỗi chỗ đều có một cú ngã bắt đầu, và cả 21 cú ngã này đều bị gắn cờ cần xem lại. Khi chấm điểm, chúng là vùng bỏ qua, nhưng nếu dùng các cú ngã bị gắn cờ để huấn luyện, mô hình có thể học rằng một chỗ cắt thẳng đánh dấu lúc bắt đầu ngã. Hiệu frame làm yếu các chỗ nối, nhưng chúng tôi dự kiến chúng vẫn là một nguồn báo động nhầm lớn. Bản ghi liên tục thật không có những chỗ nối như vậy, nên kết quả trên chỗ nối nói lên ít về sử dụng thực tế.
 
-\paragraph{Nhãn và số cú ngã.} Biên cú ngã sai lệch $\pm 0.5$ đến 1~giây~\cite{abc2027}, xấp xỉ dung sai cần để đạt tIoU~0.5 (mục~2). Với bộ chấm điểm chính thức và các cú ngã bị gắn cờ được bỏ qua, có 186 cú ngã train và 67 cú ngã validation được đánh giá; 173 và 52 cú bị gắn cờ, nhiều cú trong số đó thuộc bộ dữ liệu té ngã thứ~3, nơi phản hồi radar thường yếu. Trên validation, một cú ngã làm recall thay đổi 1.5 điểm phần trăm, nên các khác biệt nhỏ giữa phương pháp sẽ không có ý nghĩa thống kê. Tập train, validation và test cũng dùng những người khác nhau, và danh tính người tham gia không được đồng bộ giữa kho té ngã và kho sinh hoạt~\cite{abc2027}.
+\paragraph{Nhãn và số cú ngã.} Biên cú ngã sai lệch $\pm 0.5$ đến 1~giây~\cite{abc2027}, xấp xỉ dung sai cần để đạt tIoU~0.5 (mục~2). Với bộ chấm điểm chính thức và các cú ngã bị gắn cờ được bỏ qua, 186 trong 359 cú ngã train được đánh giá; 104 trong 173 cú bị gắn cờ thuộc bộ dữ liệu té ngã thứ~3, nơi phản hồi radar thường yếu. Khi kiểm tra chéo trên vài luồng train, mỗi lượt chỉ có vài chục cú ngã được đánh giá, nên các khác biệt nhỏ giữa phương pháp sẽ không có ý nghĩa thống kê. Tập train, validation và test cũng dùng những người khác nhau, và danh tính người tham gia không được đồng bộ giữa kho té ngã và kho sinh hoạt~\cite{abc2027}.
 
 % =====================================================================
 {\raggedright
