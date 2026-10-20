@@ -2,7 +2,8 @@
 
     python report/make_figures.py
 
-Writes report/figures/{en,vi}/*.pdf. Uses val_00-val_04 and the cached features in data/processed.
+Writes report/figures/{en,vi}/*.pdf. Uses train streams only (train_02, train_04 and all 13 for the AUC);
+validation streams are kept for the final evaluation.
 """
 from __future__ import annotations
 
@@ -35,7 +36,7 @@ plt.rcParams.update({"font.size": 7.5, "axes.titlesize": 7.5, "legend.fontsize":
 T = {
     "en": dict(
         n_equal="values equal to the previous frame (of 368)", pairs="frame pairs (log scale)",
-        hist_title="(a) Two separate groups:\nreal frames 0–2, copies 368",
+        hist_title="(a) Two separate groups:\nreal frames 0–3, copies 368",
         spacing="frames between two repeated frames", count="count",
         spacing_title="(b) Spacing between repeats\n(radar 0)",
         radar="radar", frame_from="frame (from fall onset)",
@@ -57,21 +58,26 @@ T = {
         dir_title="(c) Rotation follows the movement direction (radar 2, r = {r:+.2f})",
         vel="range velocity (bins/s, negative = approaching)", rot="phase rotation (rad/frame)",
         traj_title="(d) Tip of z = I + jQ during a movement",
-        crop_title="Mean motion amplitude per range bin (val_01): dropped edge bins shaded",
+        crop_title="Mean motion amplitude per range bin (train_02): dropped edge bins shaded",
         rbin="range bin", amp="mean |z| of frame difference", dropped="dropped",
         amp_hist="(a) Amplitude |z|: spans many orders of magnitude", amp_x="amplitude (log axis)",
-        frac="fraction of values", norm_hist="(b) After log and normalisation (val_04, 6 channels)",
+        frac="fraction of values", norm_hist="(b) After log and normalisation (train_02, 6 channels)",
         norm_x="normalised value", density="density",
-        corr_title="Correlation over time, radar 0 of val_01 (166 positions)",
+        corr_title="Correlation over time, radar 0 of train_02 (166 positions)",
         corr_x="Pearson correlation at the same time", corr_y="number of positions",
         corr_iq="(k, k + 184): assumed I/Q pair", corr_nb="(k, k + 1): neighbouring positions",
         auc_title="Frame-level AUC per stream (0.5 s smoothing)", auc_y="AUC",
         auc_ema1="EMA residual, τ = 1 s", auc_ema3="EMA residual, τ = 3 s (organisers)",
         auc_diff="frame difference + interpolation",
+        rs_rate="(a) Share of copied frames\nper stream and radar", rs_rate_y="copied frames",
+        rs_long="(b) Frames in runs of ≥ 5 copies (bars)\nand longest run (dots)",
+        rs_long_y="frames in runs ≥ 5", rs_longest_y="longest run (frames)",
+        rs_hist="(c) Length of runs of copies\n(13 streams × 3 radars)", rs_hist_x="run length (frames)",
+        rs_hist_y="number of runs (log)", rs_chosen="chosen for detailed checks", rs_mean="mean",
     ),
     "vi": dict(
         n_equal="số giá trị trùng với frame trước (trên 368)", pairs="số cặp frame (thang log)",
-        hist_title="(a) Hai nhóm tách hẳn:\nframe thật 0–2, bản sao 368",
+        hist_title="(a) Hai nhóm tách hẳn:\nframe thật 0–3, bản sao 368",
         spacing="số frame giữa hai frame lặp", count="số lần",
         spacing_title="(b) Khoảng cách giữa các frame lặp\n(radar 0)",
         radar="radar", frame_from="frame (tính từ lúc bắt đầu ngã)",
@@ -93,17 +99,22 @@ T = {
         dir_title="(c) Chiều quay khớp chiều di chuyển (radar 2, r = {r:+.2f})",
         vel="vận tốc theo khoảng cách (bin/s, âm = lại gần)", rot="góc quay pha (rad/frame)",
         traj_title="(d) Đầu mút của z = I + jQ khi có chuyển động",
-        crop_title="Biên độ chuyển động trung bình theo range bin (val_01): vùng tô là bin bị bỏ",
+        crop_title="Biên độ chuyển động trung bình theo range bin (train_02): vùng tô là bin bị bỏ",
         rbin="range bin", amp="trung bình |z| của hiệu frame", dropped="bị bỏ",
         amp_hist="(a) Biên độ |z| trải dài nhiều bậc độ lớn", amp_x="biên độ (trục log)",
-        frac="tỉ lệ giá trị", norm_hist="(b) Sau log và chuẩn hoá (val_04, 6 kênh)",
+        frac="tỉ lệ giá trị", norm_hist="(b) Sau log và chuẩn hoá (train_02, 6 kênh)",
         norm_x="giá trị đã chuẩn hoá", density="mật độ",
-        corr_title="Tương quan theo thời gian, radar 0 của val_01 (166 vị trí)",
+        corr_title="Tương quan theo thời gian, radar 0 của train_02 (166 vị trí)",
         corr_x="hệ số tương quan Pearson tại cùng thời điểm", corr_y="số vị trí",
         corr_iq="(k, k + 184): cặp I/Q giả định", corr_nb="(k, k + 1): hai vị trí cạnh nhau",
         auc_title="AUC theo frame của từng luồng (làm mượt 0.5 giây)", auc_y="AUC",
         auc_ema1="phần dư EMA, τ = 1 s", auc_ema3="phần dư EMA, τ = 3 s (ban tổ chức)",
         auc_diff="hiệu frame + nội suy",
+        rs_rate="(a) Tỉ lệ frame lặp\ntheo luồng và radar", rs_rate_y="tỉ lệ frame lặp",
+        rs_long="(b) Frame trong chuỗi lặp ≥ 5 (cột)\nvà chuỗi lặp dài nhất (chấm)",
+        rs_long_y="frame trong chuỗi ≥ 5", rs_longest_y="chuỗi dài nhất (frame)",
+        rs_hist="(c) Độ dài chuỗi lặp\n(13 luồng × 3 radar)", rs_hist_x="độ dài chuỗi (frame)",
+        rs_hist_y="số chuỗi (log)", rs_chosen="được chọn để kiểm chứng chi tiết", rs_mean="trung bình",
     ),
 }
 
@@ -117,19 +128,19 @@ def asymmetry(z: np.ndarray) -> float:
 
 def compute() -> dict:
     d: dict = {}
-    # ---- val_01: repeated frames, interpolation, I/Q profile, direction test, range profile
-    cir, t = load_stream("val_01")
+    # ---- train_02: repeated frames, interpolation, I/Q profile, direction test, range profile
+    cir, t = load_stream("train_02")
     rep = find_repeated_frames(cir)
     d["n_equal"] = (cir[:, 1:] == cir[:, :-1]).sum(axis=2).ravel()
     d["spacing"] = np.diff(np.flatnonzero(rep[0]))
-    ev = [e for e in load_events("val") if e.stream_id == "val_01" and not e.flagged][3]
+    ev = [e for e in load_events("train") if e.stream_id == "train_02" and not e.flagged][0]
     f0, f1 = int(ev.t_start * RATE_HZ), int(ev.t_end * RATE_HZ)
     d["raster"] = rep[:, f0:f0 + 100]
     filled = fill_repeated_frames(cir).astype(np.float64)
     diff_f = frame_difference(filled).astype(np.float64)
     diff_r = frame_difference(cir).astype(np.float64)
     b = int(np.argmax(np.abs(diff_f[1, f0:f1]).sum(axis=0)))
-    a0 = f0 + 15
+    a0 = f0 + int(np.argmax([rep[1, s:s + 30].sum() for s in range(f0, f1 - 30)]))   # 0.6 s window with the most copied frames
     d["bin"] = dict(b=b, t=t[a0:a0 + 30], raw=cir[1, a0:a0 + 30, b], fill=filled[1, a0:a0 + 30, b],
                     held=rep[1, a0:a0 + 30])
     s0, s1 = int((ev.t_start - 3) * RATE_HZ), int((ev.t_end + 3) * RATE_HZ)
@@ -157,15 +168,15 @@ def compute() -> dict:
     d["direction"] = dict(vel=vel[ok], rot=rot[ok], r=np.corrcoef(vel[ok], rot[ok])[0, 1])
     del cir, filled, diff_f, diff_r, z_amp, z, I_, Q_
 
-    # ---- val_04: background removal around the first evaluated fall (after interpolation)
-    cir, t = load_stream("val_04")
-    ev = [e for e in load_events("val") if e.stream_id == "val_04" and not e.flagged][0]
+    # ---- train_02: background removal around the first evaluated fall (after interpolation)
+    cir, t = load_stream("train_02")
+    ev = [e for e in load_events("train") if e.stream_id == "train_02" and not e.flagged][0]
     s, e = int((ev.t_start - 8) * RATE_HZ), int((ev.t_end + 8) * RATE_HZ)
     filled = fill_repeated_frames(cir)
     variants = {"diff": frame_difference(filled), "EMA τ = 1 s": remove_background_ema(filled, 1.0),
                 "EMA τ = 3 s": remove_background_ema(filled, 3.0)}
     comp = list(csv.DictReader(open(DATA_ROOT / "streams_composition.csv", encoding="utf-8")))
-    joins = sorted({float(r["t_start"]) + 0.1 for r in comp if r["stream_id"] == "val_04"} - {0.1})
+    joins = sorted({float(r["t_start"]) + 0.1 for r in comp if r["stream_id"] == "train_02"} - {0.1})
     d["bg"] = dict(t=t[s:e], fall=(ev.t_start, ev.t_end),
                    joins=[j for j in joins if t[s] <= j <= t[e - 1]],
                    img={k: v[1, s:e].T for k, v in variants.items()},
@@ -173,11 +184,11 @@ def compute() -> dict:
                            for k, v in variants.items()})
     del cir, filled, variants
 
-    # ---- val_00-val_02: Doppler asymmetry vs pairing offset (same procedure as notebook 03)
+    # ---- train_02, train_04: Doppler asymmetry vs pairing offset (same procedure as notebook 03)
     W, offsets = 64, list(range(-6, 7))
     A = {k: [] for k in offsets}
     A_other, best = [], None
-    for sid in ["val_00", "val_01", "val_02"]:
+    for sid in ["train_02", "train_04"]:
         cir, _ = load_stream(sid)
         x = frame_difference(fill_repeated_frames(cir)).astype(np.float64)
         moving = [r for r in comp if r["stream_id"] == sid
@@ -201,10 +212,11 @@ def compute() -> dict:
     d["traj"] = (best[1], best[2])
 
     # ---- cached, normalised features
-    d["norm"] = load_features("val_04", PROCESSED)
+    d["norm"] = load_features("train_02", PROCESSED)
 
-    # ---- smoothed frame-level AUC per stream, all 18 streams (same rules as the AUC table)
+    # ---- smoothed frame-level AUC per stream, 13 train streams (same rules as the AUC table)
     d["auc_streams"] = auc_per_stream()
+    d["repeat_stats"] = repeat_stats()
     return d
 
 
@@ -213,7 +225,7 @@ def auc_per_stream() -> dict:
                "ema3": lambda x, f: remove_background_ema(x, 3.0),
                "diff": lambda x, f: frame_difference(f)}
     out = {"streams": [], **{m: [] for m in methods}}
-    for split in ("train", "val"):
+    for split in ("train",):          # validation is kept for the final evaluation
         events = load_events(split)
         for sid in list_streams(split):
             x, _ = load_stream(sid)
@@ -227,6 +239,28 @@ def auc_per_stream() -> dict:
             out["streams"].append(sid)
             print(sid, {m: round(out[m][-1], 3) for m in methods}, flush=True)
             del x, f
+    return out
+
+
+def repeat_stats() -> dict:
+    """Repeated-frame statistics of every training stream (used to pick the streams with the most copies)."""
+    import h5py
+    from uwb_falltrack.io import stream_path
+    out = {"streams": [], "rate": [], "long5": [], "longest": [], "runs": []}
+    for sid in list_streams("train"):
+        with h5py.File(stream_path(sid), "r") as handle:
+            cir = handle["cir"][:]
+        rep = find_repeated_frames(cir)
+        runs = []
+        for r in range(3):
+            edges = np.diff(np.r_[0, rep[r].astype(int), 0])
+            runs.append(np.flatnonzero(edges == -1) - np.flatnonzero(edges == 1))
+        out["streams"].append(sid)
+        out["rate"].append(rep.mean(axis=1))
+        out["long5"].append(np.mean([ru[ru >= 5].sum() / rep.shape[1] for ru in runs]))
+        out["longest"].append(max(ru.max() for ru in runs))
+        out["runs"].append(np.concatenate(runs))
+        del cir
     return out
 
 
@@ -370,11 +404,42 @@ def plot(d: dict, lang: str) -> None:
     pos = np.arange(len(au["streams"]))
     for i, (m, col) in enumerate([("ema1", "tab:orange"), ("ema3", "tab:green"), ("diff", "tab:blue")]):
         ax.bar(pos + (i - 1) * 0.27, au[m], width=0.27, color=col, label=L[f"auc_{m}"])
-    ax.axvline(12.5, color="0.4", ls=":", lw=1)
     ax.set(xticks=pos, ylim=(0.75, 1.0), ylabel=L["auc_y"], title=L["auc_title"])
     ax.set_xticklabels(au["streams"], rotation=45, ha="right")
     ax.legend(ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.3))
     save(fig, lang, "auc_streams")
+
+    # 10. repeated frames over all training streams
+    rs = d["repeat_stats"]
+    names = [s.replace("train_", "") for s in rs["streams"]]
+    chosen = [i for i, s in enumerate(rs["streams"]) if s in ("train_02", "train_04")]
+    pos = np.arange(len(names))
+    fig, ax = plt.subplots(1, 3, figsize=(8, 2.8), gridspec_kw={"width_ratios": [1.3, 1.3, 1]})
+    rate = np.array(rs["rate"]) * 100
+    for r in range(3):
+        ax[0].bar(pos + (r - 1) * 0.27, rate[:, r], width=0.27, label=f"{L['radar']} {r}")
+    ax[0].axhline(rate.mean(), color="k", ls="--", lw=0.8, label=f"{L['rs_mean']} {rate.mean():.1f}%")
+    ax[0].tick_params(axis="x", labelsize=6, rotation=90)
+    ax[0].set(xticks=pos, xticklabels=names, ylim=(20, 30), ylabel=L["rs_rate_y"] + " (%)", title=L["rs_rate"], xlabel="train_")
+    ax[0].legend(ncol=2)
+    colors = ["tab:red" if i in chosen else "tab:blue" for i in pos]
+    ax[1].bar(pos, np.array(rs["long5"]) * 100, color=colors)
+    ax[1].tick_params(axis="x", labelsize=6, rotation=90)
+    ax[1].set(xticks=pos, xticklabels=names, ylabel=L["rs_long_y"] + " (%)", title=L["rs_long"], xlabel="train_",
+              ylim=(0, 1.45))
+    tw = ax[1].twinx()
+    tw.plot(pos, rs["longest"], "ko", ms=3)
+    tw.set_ylim(0, 100)
+    tw.set_ylabel(L["rs_longest_y"])
+    tw.grid(False)
+    from matplotlib.patches import Patch
+    ax[1].legend(handles=[Patch(color="tab:red", label=L["rs_chosen"])], loc="upper left")
+    runs = np.concatenate(rs["runs"])
+    v, c = np.unique(runs, return_counts=True)
+    ax[2].bar(v, c, width=0.9, color="tab:blue")
+    ax[2].set(yscale="log", xlabel=L["rs_hist_x"], ylabel=L["rs_hist_y"], title=L["rs_hist"])
+    fig.tight_layout()
+    save(fig, lang, "repeat_streams")
 
 
 if __name__ == "__main__":

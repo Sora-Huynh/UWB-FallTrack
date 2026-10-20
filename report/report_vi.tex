@@ -40,7 +40,7 @@
 
 % =====================================================================
 \begin{abstract}
-Báo cáo này trình bày bài toán UWB FallTrack của ABC Challenge 2027: từ một luồng tín hiệu liên tục, không được phân đoạn, ghi bởi ba radar băng siêu rộng (UWB) gắn tường, tìm mọi cú ngã và ước lượng thời điểm bắt đầu và kết thúc của từng cú ngã. Dữ liệu gồm 18 luồng tổng hợp (8.2~giờ), được ghép từ các bản ghi té ngã mô phỏng và các hoạt động sinh hoạt hằng ngày trong căn hộ thông minh của phòng thí nghiệm LIARA, với 478 cú ngã được gán nhãn, mỗi cú dài khoảng 2~giây. Trước khi xây dựng mô hình, chúng tôi phân tích tín hiệu thô và tìm ra ba đặc điểm quyết định cách tiền xử lý. Thứ nhất, khoảng 26\% số frame là bản sao y hệt frame ngay trước, phù hợp với việc radar đo ở khoảng 37~Hz rồi được ghi lên lưới 50~Hz; thay các frame này bằng nội suy tuyến tính nâng AUC theo frame của năng lượng chuyển động thô từ 0.79 lên 0.94 trên tập validation. Thứ hai, loại nền tĩnh bằng hiệu frame tốt hơn trung bình trượt hàm mũ (EMA), kể cả cấu hình 3~giây của ban tổ chức, trên mọi luồng (AUC validation 0.96 so với 0.91--0.92), vì EMA để lại một ``đuôi'' kéo dài vài giây sau mỗi cú ngã và sau mỗi chỗ nối giữa hai bản ghi. Thứ ba, năm phép kiểm định thống kê cho thấy 368 giá trị của một frame là thành phần đồng pha (I) và vuông pha (Q) của 184 ô khoảng cách, không phải 368 ô khoảng cách. Các bước này tạo thành phần tiền xử lý làm nền cho mô hình phát hiện. Mốc cần vượt là baseline năng lượng của ban tổ chức, với F1 sự kiện trung bình 0.315 trên validation.
+Báo cáo này trình bày bài toán UWB FallTrack của ABC Challenge 2027: từ một luồng tín hiệu liên tục, không được phân đoạn, ghi bởi ba radar băng siêu rộng (UWB) gắn tường, tìm mọi cú ngã và ước lượng thời điểm bắt đầu và kết thúc của từng cú ngã. Dữ liệu gồm 18 luồng tổng hợp (8.2~giờ), được ghép từ các bản ghi té ngã mô phỏng và các hoạt động sinh hoạt hằng ngày trong căn hộ thông minh của phòng thí nghiệm LIARA, với 478 cú ngã được gán nhãn, mỗi cú dài khoảng 2~giây. Trước khi xây dựng mô hình, chúng tôi phân tích tín hiệu thô và tìm ra ba đặc điểm quyết định cách tiền xử lý. Thứ nhất, khoảng 26\% số frame là bản sao y hệt frame ngay trước, phù hợp với việc radar đo ở khoảng 37~Hz rồi được ghi lên lưới 50~Hz; thay các frame này bằng nội suy tuyến tính nâng AUC theo frame của năng lượng chuyển động thô từ 0.78 lên 0.91 trên các luồng train. Thứ hai, loại nền tĩnh bằng hiệu frame tốt hơn trung bình trượt hàm mũ (EMA), kể cả cấu hình 3~giây của ban tổ chức, trên mọi luồng train (AUC 0.93 so với 0.87--0.89), vì EMA để lại một ``đuôi'' kéo dài vài giây sau mỗi cú ngã và sau mỗi chỗ nối giữa hai bản ghi. Thứ ba, năm phép kiểm định thống kê cho thấy 368 giá trị của một frame là thành phần đồng pha (I) và vuông pha (Q) của 184 ô khoảng cách, không phải 368 ô khoảng cách. Mọi lựa chọn này chỉ dựa trên các luồng train; các luồng validation được để dành cho đánh giá cuối. Các bước này tạo thành phần tiền xử lý làm nền cho mô hình phát hiện. Mốc cần vượt là baseline năng lượng của ban tổ chức, với F1 sự kiện trung bình 0.315 trên validation.
 \end{abstract}
 
 % =====================================================================
@@ -81,11 +81,11 @@ Mô hình nhận toàn bộ một luồng $X$ và trả về danh sách các cú
   \item \textbf{Tìm được mọi cú ngã:} độ phủ (recall) cao trên các cú ngã được đánh giá của mỗi luồng.
   \item \textbf{Ít báo động nhầm:} không được báo hoạt động sinh hoạt, chỗ nối giữa các bản ghi, hay người nằm yên sau khi ngã là cú ngã.
   \item \textbf{Định vị đúng thời gian:} một dự đoán chỉ được tính là đúng khi tỉ lệ giao trên hợp theo thời gian (tIoU) với khoảng thật đủ lớn. Hiệu năng được tóm tắt bằng F1 theo sự kiện, lấy trung bình ở các ngưỡng tIoU 0.1, 0.3 và 0.5. Vì cú ngã chỉ dài khoảng 2~giây, đạt tIoU~0.5 đòi hỏi biên chính xác tới vài phần mười giây.
-  \item \textbf{Cho điểm tin cậy có ý nghĩa,} để xếp hạng các dự đoán và chọn ngưỡng trên tập validation.
+  \item \textbf{Cho điểm tin cậy có ý nghĩa,} để xếp hạng các dự đoán và chọn ngưỡng trên các luồng train.
   \item \textbf{Tổng quát hoá cho người mới,} vì tập test dùng những người chưa xuất hiện khi huấn luyện.
 \end{enumerate}
 
-Hai baseline của ban tổ chức cho mốc so sánh trên validation, với các cú ngã chất lượng thấp và bị gắn cờ được bỏ qua như khi chấm tập test chính thức:
+Hai baseline của ban tổ chức cho mốc so sánh, theo kết quả ban tổ chức công bố trên các luồng validation, với các cú ngã chất lượng thấp và bị gắn cờ được bỏ qua như khi chấm tập test chính thức:
 
 \begin{center}
 \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}Xcccc}
@@ -130,6 +130,14 @@ Ban tổ chức tạo các luồng liên tục bằng cách ghép nối các đo
 \end{center}
 
 Một cú ngã bị \emph{gắn cờ} khi bị đánh dấu chất lượng thấp (phản hồi radar dưới một ngưỡng, chủ yếu ở bộ té ngã thứ~3) hoặc cần xem lại. Các cú ngã bị gắn cờ vẫn nằm trong luồng nhưng không được tính khi chấm điểm chính thức. Bốn kiểu ngã và ba bộ té ngã có số lượng ngang nhau. Các luồng test và nhãn của chúng được giữ kín.
+
+\subsection{Quy tắc sử dụng dữ liệu}\label{sec:protocol}
+
+Để tập validation vẫn là một phép ước lượng hiệu năng độc lập, chúng tôi tuân theo một quy tắc: \textbf{mọi lựa chọn thiết kế chỉ dựa trên 13 luồng train}. Quy tắc này áp dụng cho việc chọn bước tiền xử lý, tham số của từng bước, thống kê chuẩn hoá, và sau này là chọn mô hình và ngưỡng. 5 luồng validation không được dùng để chọn hay tinh chỉnh bất cứ điều gì; chúng được để dành cho đánh giá cuối.
+
+So sánh giữa các phương pháp dùng cả 13 luồng train. Các kiểm chứng chi tiết dùng hai luồng train có frame lặp nặng nhất, \texttt{train\_02} (chuỗi lặp dài nhất) và \texttt{train\_04} (lặp nhiều nhất), chọn bằng cách xếp hạng 13 luồng train theo ba chỉ số về frame lặp (mục~\ref{sec:preprocess}, Hình~\ref{fig:repstreams}): nếu kết luận đúng ở đó thì sẽ đúng ở các luồng còn lại. Cả hai đều là luồng đầy đủ, có 17 và 16 cú ngã được đánh giá, đủ bốn kiểu ngã, ba bộ dữ liệu té ngã và 15 hoạt động sinh hoạt. Các phiên bản trước của những kiểm chứng này từng chạy trên luồng validation; quá trình chuyển đổi được ghi lại trong \texttt{docs/train\_only\_redesign.md}. Không có lựa chọn tiền xử lý nào thay đổi.
+
+Số liệu validation duy nhất trong báo cáo là điểm baseline của ban tổ chức ở mục~2: đó là kết quả họ công bố, dùng làm mốc tham chiếu bên ngoài.
 
 \subsection{Các file được sử dụng}
 

@@ -62,15 +62,15 @@ Scores only the chosen split (`--split val` by default) with low-quality and `ne
 
 ## Data findings
 
-Measured on the published train and validation streams.
+**Data rule.** Every design choice is made on the 13 training streams only; the 5 validation streams are kept for the final evaluation. Comparisons use all training streams; detailed checks use the two training streams where repeated frames are worst, `train_02` (longest runs) and `train_04` (most copies), chosen by ranking all 13 streams on three repetition measures. The switch from earlier validation-based checks is recorded in `docs/train_only_redesign.md`; no choice changed.
 
-**Repeated frames.** About 26% of frames (26.0 / 26.3 / 26.4% for radars 0/1/2 on `val_01`) are exact copies of the previous frame. Consecutive real frames share at most 2 of 368 values, and no pair shares 3–367, so these are held copies rather than coincidences. Repeats are spaced mostly 2–4 frames apart and occur on all three radars at once. This is consistent with radars captured synchronously at about 37 Hz and placed on the 50 Hz grid by holding the last frame. Preprocessing replaces held frames by linear interpolation.
+**Repeated frames.** About 26% of frames (24.2–28.0% per training stream and radar) are exact copies of the previous frame. Consecutive real frames share at most 3 of 368 values, and no pair shares 4–367, so these are held copies rather than coincidences. The share is 24.2–28.0% on every training stream and radar (mean 26.3%), so it is a property of the recording system, not of particular streams. Most copies are single frames, but runs reach 74 frames (about 1.5 s, `train_02`). Repeats are spaced mostly 2–4 frames apart and occur on all three radars at once. This is consistent with radars captured synchronously at about 37 Hz and placed on the 50 Hz grid by holding the last frame. Preprocessing replaces held frames by linear interpolation.
 
-**I/Q layout.** The 368 values per frame are the I and Q components of 184 range bins: value `k` and value `k+184` belong to the same bin. Evidence: the motion profiles of both halves overlap (r = 0.63–0.96, lowered only by an edge spike at position 183); over time `k` and `k+184` are uncorrelated (median r = −0.005) while neighbouring positions are not (0.77), with equal energy; the complex signal `I + jQ` rotates in a definite direction, with the spectral asymmetry peaking exactly at offset 184 (0.27 against 0.06 when pairing two radars); three neighbouring bins rotate the same way in 71% of windows (25% by chance); and the rotation direction follows the direction of movement in range with the same sign on all radars (r = −0.26 to −0.48 on `val_01` and `val_03`, controls ≈ 0). Which half is I and which is Q is unknown; it does not affect the amplitude.
+**I/Q layout.** The 368 values per frame are the I and Q components of 184 range bins: value `k` and value `k+184` belong to the same bin. Evidence on `train_02` and `train_04`: the motion profiles of both halves overlap (r = 0.64–0.98, lowered only by an edge spike at position 183); over time `k` and `k+184` are uncorrelated (median r ≈ −0.005) while neighbouring positions are not (0.77), with equal energy; the complex signal `I + jQ` rotates in a definite direction, with the spectral asymmetry peaking exactly at offset 184 (0.282 against 0.059 when pairing two radars); three neighbouring bins rotate the same way in 71% of windows (25% by chance); and the rotation direction follows the direction of movement in range with the same sign on all radars (r = −0.20 to −0.48, controls between −0.11 and +0.08). Which half is I and which is Q is unknown; it does not affect the amplitude.
 
-**Edge bins.** Range bins 0–3 are irregular and bin 183 shows a jump in motion on all three radars; they are dropped.
+**Edge bins.** Range bins 0–3 are irregular and bin 183 shows a jump in motion on all three radars (4–6 times bins 176–180); they are dropped.
 
-**Segment joins.** Streams are concatenations of separate recordings with different static backgrounds. An EMA background residual jumps at each join and decays over several seconds, which looks like an event; frame differencing reacts for a single frame only.
+**Segment joins.** Streams are concatenations of separate recordings with different static backgrounds. An EMA background residual jumps at each join and decays over several seconds, which looks like an event; frame differencing reacts for a single frame only. Around the 17 evaluated falls of `train_02`, the join peak exceeds the fall peak in 16 cases with the EMA (τ = 1 s) and 1 with the frame difference.
 
 **Static shortcut.** As the organisers note, falls were recorded on mats at three fixed positions, so the static profile after a fall is itself informative.
 
@@ -78,15 +78,15 @@ Measured on the published train and validation streams.
 
 Frame-level AUC of per-frame motion energy (sum of squares over radars and bins) against fall frames, flagged falls excluded. No model is trained here; this ranks how much fall information each input carries, and is not the event-level score.
 
-| Input | Train raw | Train 0.5 s smoothed | Val raw | Val 0.5 s smoothed |
-|---|---|---|---|---|
-| EMA residual, τ = 1 s | 0.879 | 0.889 | 0.903 | 0.915 |
-| EMA residual, τ = 2 s | – | 0.873 | – | 0.908 |
-| EMA residual, τ = 3 s | – | 0.870 | – | 0.909 |
-| Frame difference | 0.780 | 0.930 | 0.794 | 0.961 |
-| Frame difference + repeated-frame interpolation | **0.910** | 0.929 | **0.938** | **0.962** |
+| Input (13 training streams) | Raw | 0.5 s smoothed |
+|---|---|---|
+| EMA residual, τ = 1 s | 0.879 | 0.889 |
+| EMA residual, τ = 2 s | – | 0.873 |
+| EMA residual, τ = 3 s | – | 0.870 |
+| Frame difference | 0.780 | **0.930** |
+| Frame difference + repeated-frame interpolation | **0.910** | 0.929 |
 
-Frame differencing beats every EMA variant on all 18 streams once smoothed. Longer EMA time constants do worse because the residual keeps a tail after the person is lying still, which is labelled as non-fall. Interpolating repeated frames removes the sawtooth in raw differences; smoothing hides most of that effect, but models that see raw frames still benefit.
+Frame differencing beats every EMA variant on each of the 13 training streams once smoothed. Longer EMA time constants do worse because the residual keeps a tail after the person is lying still, which is labelled as non-fall. Interpolating repeated frames removes the sawtooth in raw differences; smoothing hides most of that effect. Whether interpolation helps models that see raw frames is still to be tested at event level.
 
 Current choice: frame difference (main) and EMA τ = 1 s (posture change), both after interpolation.
 
