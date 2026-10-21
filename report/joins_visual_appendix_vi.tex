@@ -1,0 +1,75 @@
+% Phụ lục bước 02-03; dùng sau appendix_vi.tex.
+\providecommand{\testq}[2]{\par\medskip\noindent\textbf{Phân tích #1: #2}\par\nopagebreak}
+\providecommand{\testpart}[2]{\par\noindent\hangindent=1.5em\hangafter=0\textit{#1.}~#2\par}
+\section{Chi tiết chỗ nối và so sánh trực quan}\label{app:joins-visual}
+
+\subsection{Công thức để đối chiếu với code}
+
+x\_t là frame sau nội suy frame lặp, gồm 3 \(\times\) 368 giá trị; \(\alpha\) = e\textasciicircum{}(\(-\)1/(50\(\tau\))). Hiệu frame và phần dư EMA được tính như trong preprocess.py. Năng lượng E\_t cộng bình phương trên mọi radar và giá trị (với kênh EMA thay d\_t bằng y\_t); điểm s\_t là trung bình 25 frame.
+
+Với một bước nhảy nền \(\Delta\) tại frame 0 và nền trước đó ổn định, phần dư EMA ở frame k \(\geq\) 0 bằng \(\alpha\)\textasciicircum{}(k+1)\(\Delta\), nên năng lượng giảm theo \(\alpha\)\textasciicircum{}(2(k+1)). Hiệu frame chỉ khác 0 ở frame 0. Hai công thức cuối là sai số chuẩn của một tỉ lệ và tIoU của bộ chấm.
+
+\[
+d_t=x_t-x_{t-1},\qquad b_t=\alpha b_{t-1}+(1-\alpha)x_t,\qquad y_t=x_t-b_t
+\]
+
+\[
+E_t=\Vert d_t\Vert^2,\qquad s_t=\frac{1}{25}\sum_{u=-12}^{12}E_{t+u}
+\]
+
+\[
+\Vert y_k\Vert^2=\alpha^{2(k+1)}\Vert\Delta\Vert^2\approx e^{-2k/(50\tau)}\Vert\Delta\Vert^2
+\]
+
+\[
+\mathrm{SE}(\hat p)=\sqrt{\hat p(1-\hat p)/n},\qquad \mathrm{tIoU}=\frac{|A\cap B|}{|A\cup B|}
+\]
+
+\subsection{Các phép kiểm tra lại số liệu}
+
+\testq{J.1}{Có dùng luồng validation không?}
+\testpart{Cách làm}{Mọi bảng đầu vào đều được kiểm tra chỉ chứa 13 mã train\_00 đến train\_12; notebook gọi frame\_groups và joins với allow\_validation mặc định là False.}
+\testpart{Kỳ vọng}{Không có mã luồng nào ngoài 13 luồng train.}
+\testpart{Kết quả}{Script dừng với lỗi nếu gặp luồng khác; báo cáo này được tạo thành công nên đầu vào chỉ có 13 luồng train.}
+
+\testq{J.2}{Ngưỡng có dùng nhầm luồng đang đo không, và có khớp quy tắc bước 01 không?}
+\testpart{Cách làm}{Hàm loso\_thresholds bỏ luồng đang đo khỏi tập chọn ngưỡng; threshold\_for\_recall dùng phân vị 0,1 kiểu lower. Kiểm thử tests/test\_analysis\_joins.py dựng một luồng có điểm rất lớn và kiểm tra nó không ảnh hưởng ngưỡng của chính nó.}
+\testpart{Kỳ vọng}{Ngưỡng của mỗi luồng chỉ phụ thuộc 12 luồng còn lại; với điểm 1\ldots{}11 ngưỡng phải là 2.}
+\testpart{Kết quả}{Các kiểm thử đều qua. Điểm hiệu frame tính bằng hai cách (của bước 01 và của notebook 02) chỉ khác nhau từ khoảng chữ số có nghĩa thứ 15 (sai số làm tròn của phép cộng). Gộp 13 luồng, 89,96\% trong 18.008 frame ngã hợp lệ vượt ngưỡng của lượt mình, ngưỡng nằm từ 0,000003688 đến 0,000005462; các con số này trùng với báo cáo bước 01.}
+
+\testq{J.3}{Quy tắc tạo báo động có đúng không?}
+\testpart{Cách làm}{Kiểm thử với chuỗi tự tạo: hai đợt cách nhau 0,3 giây phải được gộp; cách đúng 0,8 giây thì không; đợt dài 0,58 giây bị bỏ, 0,6 giây được giữ.}
+\testpart{Kỳ vọng}{Giống quy tắc của bước 01: gộp khi khoảng trống dưới 40 frame, giữ khi dài từ 30 frame.}
+\testpart{Kết quả}{Các kiểm thử đều qua.}
+
+\testq{J.4}{Số liệu trong báo cáo có khớp notebook không?}
+\testpart{Cách làm}{Mọi con số trong báo cáo được đọc từ các bảng mà ô cuối của notebook 02 và 03 ghi ra, không gõ tay.}
+\testpart{Kỳ vọng}{Chạy lại notebook rồi chạy lại script thì báo cáo cập nhật theo.}
+\testpart{Kết quả}{Ví dụ: 211 báo nhầm của baseline theo chồng lấn và 1745 chỗ nối đều lấy từ summary.json.}
+
+\subsection{Ngưỡng của từng luồng}
+
+Ngưỡng ghi theo đơn vị một phần triệu. Phần trăm là frame ngã hợp lệ vượt ngưỡng trên chính luồng bị bỏ ra khi chọn ngưỡng.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{Yrrrr}
+\toprule
+Luồng & Ngưỡng hiệu frame & \% frame ngã & Ngưỡng EMA & \% frame ngã \\
+\midrule
+train\_00 & 5,462 & 75,1 & 24,02 & 67,2 \\
+train\_01 & 4,132 & 93,0 & 20,88 & 91,2 \\
+train\_02 & 4,935 & 86,0 & 21,64 & 85,7 \\
+train\_03 & 3,860 & 95,6 & 19,66 & 99,1 \\
+train\_04 & 4,783 & 87,4 & 20,88 & 91,3 \\
+train\_05 & 4,572 & 89,9 & 20,91 & 90,6 \\
+train\_06 & 3,732 & 99,9 & 20,65 & 94,1 \\
+train\_07 & 3,688 & 100,0 & 20,22 & 97,8 \\
+train\_08 & 3,876 & 97,5 & 20,04 & 99,9 \\
+train\_09 & 5,155 & 81,9 & 22,39 & 77,9 \\
+train\_10 & 5,244 & 70,5 & 21,70 & 78,7 \\
+train\_11 & 4,322 & 91,1 & 21,07 & 89,6 \\
+train\_12 & 4,094 & 99,8 & 20,64 & 100,0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
