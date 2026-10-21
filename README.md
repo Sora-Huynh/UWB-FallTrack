@@ -90,6 +90,12 @@ Frame differencing beats every EMA variant on each of the 13 training streams on
 
 Current choice: frame difference (main) and EMA τ = 1 s (posture change), both after interpolation.
 
+## Confusion analysis
+
+Stage 01 uses motion energy after repeated-frame interpolation and 0.5 s smoothing. Each of 13 leave-one-stream-out folds fits its threshold on valid fall frames from the other 12 training streams. OOF frame recall is 89.96%, while mean event F1 is 0.2004 with 147.53 false alarms per hour. This is an internal training analysis: reused ADL source recordings limit independence between streams.
+
+Run `python -m uwb_falltrack.analysis_scores`, then open [notebook 01](notebooks/confusion_analysis/01_fall_likeness.ipynb). Results are written to `experiments/fall_likeness_train_only/`. The [Vietnamese analysis](report/fall_likeness_vi.md) explains the evidence, method and limitations; its main section and appendix are included in [the shared report source](report/report_vi.tex). To regenerate the Markdown, LaTeX, figures and standalone PDF, install `report/requirements_fall_likeness.txt` and run `python report/make_fall_likeness_report.py`.
+
 ## Status
 
 | Component | State |
@@ -97,8 +103,9 @@ Current choice: frame difference (main) and EMA τ = 1 s (posture change), both 
 | Data loading, submission I/O, split-aware evaluator | done |
 | Preprocessing: repeated-frame interpolation, background removal | done |
 | Preprocessing: I/Q amplitude, range pooling, log + normalisation, cached features | done |
-| Confusion analysis: what looks like a fall (plan and assignment: `docs/confusion_analysis_plan.md`) | in progress |
-| Windowing, post-processing (frame scores → events), first event-level score | to do |
+| Confusion analysis: groups and energy-based confusion (steps 00–01) | implemented; review pending; later steps in progress |
+| Energy-score post-processing and internal event-level evaluation | implemented in confusion analysis |
+| Model windowing and model-specific post-processing | to do |
 | Model training and prediction | to do |
 
 ## Citation

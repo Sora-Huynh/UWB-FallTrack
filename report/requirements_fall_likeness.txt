@@ -1,0 +1,2 @@
+# Optional PDF exporter; install after the repository requirements.txt.
+reportlab==5.0.1
