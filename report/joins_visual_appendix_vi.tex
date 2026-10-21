@@ -27,27 +27,32 @@ E_t=\Vert d_t\Vert^2,\qquad s_t=\frac{1}{25}\sum_{u=-12}^{12}E_{t+u}
 
 \subsection{Các phép kiểm tra lại số liệu}
 
-\testq{J.1}{Có dùng luồng validation không?}
-\testpart{Cách làm}{Mọi bảng đầu vào đều được kiểm tra chỉ chứa 13 mã train\_00 đến train\_12; notebook gọi frame\_groups và joins với allow\_validation mặc định là False.}
+\testq{J.1}{Bước 02 và 03 có dùng luồng validation không?}
+\testpart{Cách làm}{Mọi bảng đầu vào đều được kiểm tra chỉ chứa 13 mã train\_00 đến train\_12; hai notebook gọi frame\_groups và joins với allow\_validation mặc định là False.}
 \testpart{Kỳ vọng}{Không có mã luồng nào ngoài 13 luồng train.}
 \testpart{Kết quả}{Script dừng với lỗi nếu gặp luồng khác; báo cáo này được tạo thành công nên đầu vào chỉ có 13 luồng train.}
 
-\testq{J.2}{Ngưỡng có dùng nhầm luồng đang đo không, và có khớp quy tắc bước 01 không?}
-\testpart{Cách làm}{Hàm loso\_thresholds bỏ luồng đang đo khỏi tập chọn ngưỡng; threshold\_for\_recall dùng phân vị 0,1 kiểu lower. Kiểm thử tests/test\_analysis\_joins.py dựng một luồng có điểm rất lớn và kiểm tra nó không ảnh hưởng ngưỡng của chính nó.}
+\testq{J.2}{Bước 02: ngưỡng có dùng nhầm luồng đang đo không, và có khớp bước 01 không?}
+\testpart{Cách làm}{Hàm loso\_thresholds bỏ luồng đang đo khỏi tập chọn ngưỡng; threshold\_for\_recall dùng phân vị 0,1 kiểu lower. Kiểm thử dựng một luồng có điểm rất lớn và kiểm tra nó không ảnh hưởng ngưỡng của chính nó.}
 \testpart{Kỳ vọng}{Ngưỡng của mỗi luồng chỉ phụ thuộc 12 luồng còn lại; với điểm 1\ldots{}11 ngưỡng phải là 2.}
-\testpart{Kết quả}{Các kiểm thử đều qua. Điểm hiệu frame tính bằng hai cách (của bước 01 và của notebook 02) chỉ khác nhau từ khoảng chữ số có nghĩa thứ 15 (sai số làm tròn của phép cộng). Gộp 13 luồng, 89,96\% trong 18.008 frame ngã hợp lệ vượt ngưỡng của lượt mình, ngưỡng nằm từ 0,000003688 đến 0,000005462; các con số này trùng với báo cáo bước 01.}
+\testpart{Kết quả}{Các kiểm thử đều qua. Điểm hiệu frame tính bằng hai cách (của bước 01 và của notebook 02) chỉ khác nhau từ khoảng chữ số có nghĩa thứ 15. Gộp 13 luồng, 89,96\% trong 18.008 frame ngã hợp lệ vượt ngưỡng của lượt mình, ngưỡng từ 0,000003688 đến 0,000005462; trùng báo cáo bước 01.}
 
-\testq{J.3}{Quy tắc tạo báo động có đúng không?}
-\testpart{Cách làm}{Kiểm thử với chuỗi tự tạo: hai đợt cách nhau 0,3 giây phải được gộp; cách đúng 0,8 giây thì không; đợt dài 0,58 giây bị bỏ, 0,6 giây được giữ.}
-\testpart{Kỳ vọng}{Giống quy tắc của bước 01: gộp khi khoảng trống dưới 40 frame, giữ khi dài từ 30 frame.}
-\testpart{Kết quả}{Các kiểm thử đều qua.}
+\testq{J.3}{Bước 02: quy tắc tạo báo động và số chỗ nối có đúng không?}
+\testpart{Cách làm}{Kiểm thử với chuỗi tự tạo: hai đợt cách nhau 0,3 giây phải được gộp; cách đúng 0,8 giây thì không; đợt dài 0,58 giây bị bỏ, 0,6 giây được giữ. Đếm chỗ nối theo loại và so với bước 00.}
+\testpart{Kỳ vọng}{Gộp khi khoảng trống dưới 40 frame, giữ khi dài từ 30 frame; tổng số chỗ nối bằng bước 00.}
+\testpart{Kết quả}{Các kiểm thử đều qua; có 1745 chỗ nối, khớp bước 00.}
 
-\testq{J.4}{Số liệu trong báo cáo có khớp notebook không?}
-\testpart{Cách làm}{Mọi con số trong báo cáo được đọc từ các bảng mà ô cuối của notebook 02 và 03 ghi ra, không gõ tay.}
+\testq{J.4}{Bước 03: ba đại lượng có tính đúng không?}
+\testpart{Cách làm}{Kiểm thử describe\_event trên một đặc trưng tự tạo: kênh hiệu frame sáng đúng 40 bin trong 1 giây, kênh EMA còn cao 2 đơn vị sau sự kiện.}
+\testpart{Kỳ vọng}{Thời lượng 1 giây, độ trải hiệu frame 40, độ trải EMA 0, EMA sau \(-\) trước bằng 2.}
+\testpart{Kết quả}{Kiểm thử qua.}
+
+\testq{J.5}{Số liệu trong báo cáo có khớp notebook không?}
+\testpart{Cách làm}{Mọi con số được đọc từ các bảng mà ô cuối của notebook 02 và 03 ghi ra; số của ví dụ ở mục 3.2 tính lại từ điểm, ngưỡng và đặc trưng đã lưu.}
 \testpart{Kỳ vọng}{Chạy lại notebook rồi chạy lại script thì báo cáo cập nhật theo.}
-\testpart{Kết quả}{Ví dụ: 211 báo nhầm của baseline theo chồng lấn và 1745 chỗ nối đều lấy từ summary.json.}
+\testpart{Kết quả}{Ví dụ: 211 báo nhầm của baseline theo chồng lấn và 887 báo nhầm của kênh hiệu frame đều lấy từ bảng của notebook.}
 
-\subsection{Ngưỡng của từng luồng}
+\subsection{Ngưỡng của từng luồng (bước 02)}
 
 Ngưỡng ghi theo đơn vị một phần triệu. Phần trăm là frame ngã hợp lệ vượt ngưỡng trên chính luồng bị bỏ ra khi chọn ngưỡng.
 

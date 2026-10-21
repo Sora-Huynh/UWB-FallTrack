@@ -123,16 +123,16 @@ def make_figures(d: dict, processed: Path, figure_dir: Path) -> dict:
     fig, ax = plt.subplots(figsize=(9.2, 3.8), layout="constrained")
     ax.set(xlim=(0, 3), ylim=(0, 2)); ax.axis("off")
     nodes = [
-        (.5, 1.5, "1. Từ bước 01\nĐiểm chuyển động giữ 90%\nframe ngã nhưng báo nhầm nhiều"),
-        (1.5, 1.5, "2. Câu hỏi\nChỗ nối giữa hai bản ghi\ncó gây báo nhầm không?"),
-        (2.5, 1.5, "3. Baseline ban tổ chức\nBáo nhầm nằm ở đâu?\nLoại nối nào nặng nhất?"),
-        (2.5, .5, "4. Hai kênh nền\nHiệu frame và EMA τ = 1 s\nphản ứng khác nhau ra sao?"),
-        (1.5, .5, "5. Biên cú ngã\nChỗ nối gần cú ngã có kéo\nbáo động lệch đi không?"),
-        (.5, .5, "6. Nhìn tận mắt\nChỗ nối, sinh hoạt và ngã\nkhác nhau trên đặc trưng"),
+        (.5, 1.5, "Kết quả bước 01\nĐiểm chuyển động giữ 90%\nframe ngã nhưng báo nhầm nhiều"),
+        (1.5, 1.5, "Bước 02 · câu hỏi\nChỗ nối giữa hai bản ghi\ncó gây báo nhầm không?"),
+        (2.5, 1.5, "Bước 02 · baseline\nBáo nhầm nằm ở đâu?\nLoại nối nào nặng nhất?"),
+        (2.5, .5, "Bước 02 · hai kênh nền\nHiệu frame và EMA τ = 1 s\nphản ứng khác nhau ra sao?"),
+        (1.5, .5, "Bước 02 · biên cú ngã\nChỗ nối gần cú ngã có kéo\nbáo động lệch đi không?"),
+        (.5, .5, "Bước 03 · nhìn tận mắt\nChỗ nối, sinh hoạt và ngã\nkhác nhau trên đặc trưng"),
     ]
     for i, (x0, y0, text0) in enumerate(nodes):
         ax.text(x0, y0, text0, ha="center", va="center", fontsize=11, linespacing=1.5,
-                bbox=dict(boxstyle="round,pad=.65", facecolor="#eef4fa" if i != 1 else "#fff1e1",
+                bbox=dict(boxstyle="round,pad=.65", facecolor={0: "#f1f2f4", 5: "#fff1e1"}.get(i, "#eef4fa"),
                           edgecolor=BLUE, lw=1))
     for start, end in [((.94, 1.5), (1.06, 1.5)), ((1.94, 1.5), (2.06, 1.5)), ((2.5, 1.17), (2.5, .83)),
                        ((2.06, .5), (1.94, .5)), ((1.06, .5), (.94, .5))]:
@@ -303,6 +303,32 @@ def make_figures(d: dict, processed: Path, figure_dir: Path) -> dict:
     return figures
 
 
+def part1_stats(d: dict, src: Path, processed: Path) -> dict:
+    """Số liệu cho ví dụ chỗ nối của bước 03, tính lại từ điểm, ngưỡng và đặc trưng đã lưu."""
+    from uwb_falltrack.analysis_joins import describe_event
+    from uwb_falltrack.io import load_stream
+    from uwb_falltrack.preprocess import find_repeated_frames
+    vx = d["visual_examples"]
+    j0 = vx[vx["role"] == "join_example"].iloc[0]
+    m0 = vx[vx["role"] == "motion_example"].iloc[0]
+    sid = j0["stream"]
+    x = _features(processed, sid)
+    out = {"join": describe_event(x, j0["t_start"], j0["t_end"]), "motion": describe_event(x, m0["t_start"], m0["t_end"])}
+    del x
+    z = np.load(src.parent / "scores_02_joins.npz")
+    th = json.loads((src.parent / "thresholds_02_loso.json").read_text())
+    a0, a1 = int((j0["t_start"] - 15) * RATE), int((j0["t_start"] + 15) * RATE)
+    e, dd = z[f"{sid}__ema1"][a0:a1], z[f"{sid}__diff"][a0:a1]
+    i = int(np.argmax(e))
+    out["ema_over_th"], out["diff_over_th"] = float(e[i] / th["ema1"][sid]), float(dd[i] / th["diff"][sid])
+    cir, _ = load_stream(sid)
+    b0, b1 = int((j0["t_start"] - 0.5) * RATE), int(j0["t_end"] * RATE)
+    rep = find_repeated_frames(cir[:, b0:b1])
+    out["repeated_per_radar"] = int(np.round(np.asarray(rep).sum(axis=-1).mean()))
+    del cir
+    return out
+
+
 def _features(processed: Path, stream_id: str) -> np.ndarray:
     """Đặc trưng (6, T, 88) đã chuẩn hoá bằng thống kê train, đúng như notebook 03."""
     return load_features(stream_id, processed)
@@ -317,7 +343,8 @@ def build_report(src: Path, processed: Path, report_dir: Path = REPO_ROOT / "rep
     from joins_visual_render import render_latex, render_markdown, render_pdf
     d = read_inputs(src)
     figures = make_figures(d, processed, report_dir / "figures" / "joins_visual_vi")
-    sections = make_sections(d, figures, number=number, label=label, step=step_response())
+    sections = make_sections(d, figures, number=number, label=label, step=step_response(),
+                             part1=part1_stats(d, src, processed))
     md_path = report_dir / "joins_visual_vi.md"
     render_markdown(sections, md_path)
     tex_path, app_path = report_dir / "joins_visual_vi.tex", report_dir / "joins_visual_appendix_vi.tex"

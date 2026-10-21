@@ -14,13 +14,17 @@ TITLE = "Chỗ nối giữa các bản ghi và so sánh trực quan"
 def render_markdown(sections, path):
     lines = ["# " + TITLE, ""]
     for s in sections:
-        lines += ["## " + ("Phụ lục. " if s.get("appendix") else "") + s["title"], ""]
+        if s.get("appendix") and not any(x.get("appendix") for x in sections[:sections.index(s)]):
+            lines += ["## Phụ lục", ""]
+        if s.get("part"):
+            lines += ["## " + s["part"], ""]
+        lines += ["### " + s["title"], ""]
         for p in s.get("paragraphs", []):
             lines += [p, ""]
         for _, equation in s.get("equations", []):
             lines += ["$$", equation, "$$", ""]
         for question, method, expected, result in s.get("checks", []):
-            lines += ["### " + question, "", "**Cách làm.** " + method, "",
+            lines += ["#### " + question, "", "**Cách làm.** " + method, "",
                       "**Kỳ vọng.** " + expected, "", "**Kết quả.** " + result, ""]
         for headers, rows in s.get("tables", []):
             lines += ["| " + " | ".join(headers) + " |",
@@ -62,8 +66,11 @@ def render_latex(sections, main_path, appendix_path):
         if s.get("appendix"):
             in_appendix = True
         dest = appendix if in_appendix else main
-        heading_text = re.sub(r"^\d+\.\s*", "", s["title"])
-        dest += [r"\subsection{" + tex_escape(heading_text) + "}", ""]
+        heading_text = re.sub(r"^[\d.]+\s+", "", s["title"])
+        if s.get("part"):
+            dest += [r"\subsection{" + tex_escape(s["part"]) + "}", ""]
+        level = r"\subsection{" if in_appendix else r"\subsubsection{"
+        dest += [level + tex_escape(heading_text) + "}", ""]
         for p in s.get("paragraphs", []):
             prefix, separator, body = p.partition(". ")
             if separator and prefix in {"Phương pháp", "Phạm vi", "Bằng chứng chính", "Phát hiện",
@@ -122,6 +129,8 @@ def render_pdf(sections, path):
     heading = ParagraphStyle("heading", parent=body, fontName="UWB-Bold", fontSize=12.5,
                              leading=17, spaceBefore=10, spaceAfter=9, keepWithNext=True)
     title = ParagraphStyle("title", parent=heading, fontSize=18, leading=24, spaceAfter=13)
+    part_style = ParagraphStyle("part", parent=heading, fontSize=15, leading=20, spaceBefore=14,
+                                spaceAfter=10, textColor=colors.HexColor("#235e91"))
     caption_style = ParagraphStyle("caption", parent=body, fontSize=8.4, leading=11.5,
                                     textColor=colors.HexColor("#4a5360"))
     cell_style = ParagraphStyle("cell", parent=body, fontSize=8.2, leading=11, spaceAfter=0)
@@ -135,6 +144,8 @@ def render_pdf(sections, path):
     for index, s in enumerate(sections):
         if s.get("appendix"):
             story += [PageBreak(), p("Phụ lục", title)]
+        if s.get("part"):
+            story += [CondPageBreak(90*mm), p(s["part"], part_style)]
         story += [p(s["title"], heading)]
         for paragraph in s.get("paragraphs", []):
             prefix, separator, text = paragraph.partition(". ")
