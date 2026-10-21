@@ -8,9 +8,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from uwb_falltrack.analysis_joins import (alarms_from_score, boundary_table, describe_event, label_alarms,
-                                          loso_thresholds, near_join_outcomes, temporal_iou,
-                                          threshold_for_recall)
+from uwb_falltrack import analysis_scores
+from uwb_falltrack.analysis_joins import (_alarms_reference, _threshold_reference, alarms_from_score, boundary_table,
+                                          describe_event, label_alarms, loso_thresholds, near_join_outcomes,
+                                          temporal_iou, threshold_for_recall)
 
 RATE = 50
 NAMES = ["fall", "fall_flagged", "join_adl_adl", "Marcher"]
@@ -139,3 +140,53 @@ def test_describe_event_spread_and_tail():
     assert d["spread_diff"] == pytest.approx(40.0)
     assert d["spread_ema"] == pytest.approx(0.0)
     assert d["ema_after_minus_before"] == pytest.approx(2.0)
+
+
+def test_touching_both_windows_is_not_proof_of_a_pull():
+    # ví dụ của người kiểm định: chỗ nối tại 11 s, ngã 12–13 s, báo động 11,98–13 s
+    alarms = pd.DataFrame({"t_start": [11.98], "t_end": [13.0], "score": [1.0]})
+    fall = pd.DataFrame({"t_start": [12.0], "t_end": [13.0]})
+    joins = [{"time": 11.0, "group": "join_adl_fall"}]
+    near = near_join_outcomes(alarms, fall, joins).loc[0]
+    assert near["outcome"] == "gop"                       # chạm cả hai vùng
+    assert not near["contains_center"]                    # nhưng không chứa tâm chỗ nối
+    assert near["lead_s"] == pytest.approx(0.02)          # và chỉ sớm 0,02 s
+    bt = boundary_table(alarms, fall, joins).loc[0]
+    assert bool(bt["covers_join"]) and not bool(bt["covers_center"])
+    pulled = pd.DataFrame({"t_start": [10.5], "t_end": [13.0], "score": [1.0]})
+    near2 = near_join_outcomes(pulled, fall, joins).loc[0]
+    assert near2["contains_center"] and near2["lead_s"] == pytest.approx(1.5)
+
+
+# ----- khớp với bước 01 (analysis_scores) -------------------------------------
+
+def test_threshold_matches_step01_and_reference():
+    rng = np.random.default_rng(1)
+    for n in (11, 100, 1001, 18008):
+        x = rng.exponential(size=n)
+        step01 = analysis_scores.fit_threshold(x, np.ones(n, dtype=np.int8))["value"]
+        assert threshold_for_recall(x) == step01 == _threshold_reference(x, 0.9)
+
+
+def test_alarms_match_step01_and_reference():
+    rng = np.random.default_rng(2)
+    s = np.convolve(rng.exponential(size=20000), np.ones(25) / 25, mode="same")
+    th = float(np.quantile(s, 0.9))
+    ours = alarms_from_score(s, th)
+    ref = _alarms_reference(s, th)
+    step01 = analysis_scores.alarms_from_scores(s, th)
+    assert len(ours) == len(ref) == len(step01) > 0
+    np.testing.assert_allclose(ours.to_numpy(float), ref.to_numpy(float))
+    np.testing.assert_allclose(ours["t_start"], [e["t_start"] for e in step01])
+    np.testing.assert_allclose(ours["t_end"], [e["t_end"] for e in step01])
+
+
+def test_loso_matches_step01():
+    rng = np.random.default_rng(3)
+    ids = list(analysis_scores.TRAIN_STREAM_IDS)
+    scores = {s: rng.exponential(size=500) for s in ids}
+    masks = {s: rng.random(500) < 0.1 for s in ids}
+    ours = loso_thresholds(scores, masks)
+    streams = {s: {"scores": scores[s], "labels": masks[s].astype(np.int8)} for s in ids}
+    step01 = analysis_scores.fit_loso_thresholds(streams)
+    assert all(ours[s] == step01[s]["threshold"] for s in ids)
