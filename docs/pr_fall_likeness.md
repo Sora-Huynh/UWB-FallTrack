@@ -57,9 +57,9 @@ pdflatex -interaction=nonstopmode -halt-on-error report_vi.tex
 
 Kết quả chạy lại tại bản sửa này:
 
-- `python -m pytest tests -q`: **15/15 test qua**.
+- `python -m pytest tests -q`: **31/31 test qua** trên cây đã ghép với `develop`.
 - Notebook chạy hết **16 cell code với kernel mới**; kiểm tra thao tác đọc file cho thấy chỉ dùng cache của 13 luồng train, không đọc HDF5/cache validation.
-- `report/report_vi.pdf` đã biên dịch từ nguồn bằng Tectonic với các lượt chạy ổn định tham chiếu, **34 trang**; PDF đọc riêng có **16 trang**. Đã xem toàn bộ trang, kiểm tra dấu tiếng Việt, hình, bảng, đoạn validation và bảng đối chiếu chỗ nối.
+- `report/report_vi.pdf` đã biên dịch từ nguồn bằng Tectonic với các lượt chạy ổn định tham chiếu, **46 trang**, gồm bước 01 và các phần chỗ nối, so sánh trực quan đã có trên `develop`; PDF đọc riêng của bước 01 có **16 trang**. Đã xem toàn bộ trang, kiểm tra dấu tiếng Việt, hình, bảng, đoạn validation và bảng đối chiếu chỗ nối.
 
 Checklist dưới đây dành cho lượt kiểm định độc lập:
 
