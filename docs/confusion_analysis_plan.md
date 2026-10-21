@@ -23,7 +23,7 @@ Mỗi người **chỉ sửa file mình phụ trách**, để tránh xung đột
 ## Nội dung từng bước
 
 ### 00. Gán nhóm cho từng frame (Duy), làm trước tiên
-Dựa vào `streams_composition.csv` và `streams_events.csv`, gán mỗi frame của 18 luồng vào đúng một nhóm.
+Dựa vào `streams_composition.csv` và `streams_events.csv`, gán mỗi frame của 13 luồng train vào đúng một nhóm.
 
 **Giao diện cố định**, để các bạn khác viết code trước khi bước 00 xong:
 
@@ -52,13 +52,14 @@ def frame_groups(stream_id: str) -> np.ndarray:    # shape (T,), int16, chỉ s�
 - Nhóm ít đoạn trên train: `Empty` (6 đoạn), `Autre` (12), `Laver_mains`, `Boire`, `Prendre_medicaments`, `Marcher` (35–42 đoạn).
 
 ### 01. Điểm "giống ngã" (Khanh)
-- **Điểm:** năng lượng hiệu frame (sau nội suy), làm mượt 0.5 s. Đây là đầu vào tốt nhất hiện có, AUC theo frame là 0.96.
-- **Ngưỡng:** chọn sao cho bắt được 90% số frame `fall`. Để kiểm tra mà không dùng val: chia 13 luồng train thành nhóm (ví dụ bỏ ra một luồng mỗi lần), chọn ngưỡng trên các luồng còn lại rồi áp dụng cho luồng bị bỏ ra.
+- **Điểm:** tổng bình phương hiệu frame sau nội suy trên 3 radar × 368 giá trị, làm mượt đặt giữa 25 frame (0.5 s). Tính trước cắt bin, pooling, log và chuẩn hóa; AUC mô tả theo frame trên 13 luồng train là 0.9287.
+- **Ngưỡng:** mỗi lượt giữ lại một luồng, chọn Q10 bằng phân vị `lower` trên frame `fall` hợp lệ của 12 luồng còn lại, rồi áp dụng điều kiện điểm ≥ ngưỡng cho luồng giữ lại. Mục tiêu ≥90% chỉ bảo đảm trên phần fit; `fall_flagged` không tham gia fit hoặc thước đo theo frame.
 - **Đo cho từng nhóm:**
   - tỉ lệ frame vượt ngưỡng;
-  - số báo động nhầm mỗi giờ, tính theo đoạn vượt ngưỡng dài ít nhất 0.6 s, gộp các đoạn cách nhau dưới 0.8 s;
-  - boxplot điểm của nhóm, đặt cạnh nhóm `fall`.
-- **Kết quả:** bảng xếp hạng các nhóm dễ nhầm nhất trên 13 luồng train, kèm mức dao động giữa các lượt kiểm tra chéo.
+  - gộp các run vượt ngưỡng cách nhau dưới 0.8 s trước, rồi giữ khoảng dài ít nhất 0.6 s; chấm sự kiện bằng evaluator chính thức;
+  - quy mỗi FP về nhóm tại đỉnh điểm, báo cáo cả FP/giờ nhóm và đóng góp FP/giờ toàn train;
+  - boxplot tỉ số điểm/ngưỡng của chính luồng, đặt cạnh nhóm `fall`, tính phân vị từ toàn bộ frame.
+- **Kết quả:** notebook `01_fall_likeness.ipynb`, module `analysis_scores.py` và báo cáo `report/fall_likeness_vi.md`. Recall frame OOF 89.96%, F1 sự kiện trung bình 0.2004, 147.53 FP/giờ; biểu đồ thể hiện dao động giữa các lượt. Ngưỡng từ cả 13 luồng chỉ dùng để áp dụng phương pháp, không dùng chấm OOF. Nguồn sinh hoạt tái sử dụng giữa các luồng khiến LOSO chưa bảo đảm độc lập theo recording hoặc người.
 
 ### 02. Chỗ nối (Tuan)
 - Loại nối nào hay vượt ngưỡng (dùng ngưỡng của bước 01); so kênh hiệu frame với kênh EMA τ = 1 s.
@@ -83,7 +84,7 @@ def frame_groups(stream_id: str) -> np.ndarray:    # shape (T,), int16, chỉ s�
 ## Nguyên tắc chung
 - `streams_composition.csv` **chỉ dùng để phân tích**, không bao giờ làm đầu vào mô hình (tập test không có file này).
 - **Chỉ dùng 13 luồng train** (quy tắc từ ngày 20/10/2026, xem `docs/train_only_redesign.md`). Ngưỡng, trọng số và mô hình đơn giản được chọn và kiểm tra bằng kiểm tra chéo theo luồng bên trong tập train. **5 luồng val không được dùng** trong giai đoạn này; chúng để dành cho đánh giá cuối.
-- Ghi rõ số lượng của các nhóm ít dữ liệu (ví dụ `Empty` chỉ có 8 đoạn), không kết luận quá đà.
+- Ghi rõ số lượng của các nhóm ít dữ liệu (ví dụ `Empty` chỉ có 6 đoạn trên train), không kết luận quá đà.
 - Mỗi kiểm chứng ghi theo khuôn **câu hỏi / cách làm / kỳ vọng / kết quả**, giống mục tiền xử lý trong báo cáo.
 - Notebook viết bằng tiếng Việt, dùng đặc trưng đã lưu trong `data/processed/` (`load_features`) khi có thể, để chạy nhanh.
 
