@@ -9,8 +9,9 @@ table refers only to the 13 training stream ids.
     python report/make_joins_visual_report.py
 
 Outputs: report/joins_visual_vi.md, report/joins_visual_vi.tex,
-report/joins_visual_appendix_vi.tex, report/figures/joins_visual_vi/*.png and
-output/pdf/joins_visual_vi.pdf (needs report/requirements_joins_visual.txt).
+report/joins_visual_appendix_vi.tex (included by report/report_vi.tex) and
+report/figures/joins_visual_vi/*.png. With ``--pdf`` also a stand-alone reading copy
+output/pdf/joins_visual_vi.pdf (needs report/requirements_joins_visual.txt; not tracked).
 """
 from __future__ import annotations
 
@@ -56,7 +57,8 @@ EXPECTED_IDS = {f"train_{i:02d}" for i in range(13)}
 def number(value, places: int = 3) -> str:
     if value is None or not np.isfinite(float(value)):
         return "-"
-    return f"{float(value):,.{places}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    # dấu chấm thập phân như các mục trước của báo cáo; nhóm nghìn bằng khoảng trắng hẹp (LaTeX: \\,)
+    return f"{float(value):,.{places}f}".replace(",", "\u202f")
 
 
 def label(name: str) -> str:
@@ -194,7 +196,7 @@ def make_figures(d: dict, processed: Path, figure_dir: Path) -> dict:
     # 04 — share of frames above threshold, two channels
     ex = d["exceed_by_group"]
     show = ["fall"] + JOIN_GROUPS + ["pre_fall", "post_fall"]
-    adl = [g for g in GROUP_MEANINGS if g not in show + ["fall_flagged"]]
+    adl = [g for g in GROUP_MEANINGS if g not in show + ["fall_flagged", "Autre", "Empty"]]
     rows = {}
     for c in ("diff", "ema1"):
         e = ex[ex["channel"] == c].set_index("group")
@@ -202,7 +204,7 @@ def make_figures(d: dict, processed: Path, figure_dir: Path) -> dict:
         a = e.loc[[g for g in adl if g in e.index]]
         vals.append(np.average(a["exceed"], weights=a["minutes"]))
         rows[c] = vals
-    names = [label(g) for g in show] + ["Sinh hoạt (trung bình theo thời lượng)"]
+    names = [label(g) for g in show] + ["15 hoạt động sinh hoạt (theo số frame)"]
     fig, ax = plt.subplots(figsize=(10.2, 5.4), layout="constrained")
     yy = np.arange(len(names))
     ax.barh(yy - .2, rows["diff"], height=.38, color=BLUE, label="Hiệu frame")
@@ -229,7 +231,7 @@ def make_figures(d: dict, processed: Path, figure_dir: Path) -> dict:
     axes[1].yaxis.set_major_formatter(PercentFormatter(1)); axes[1].set_ylim(0, 1.05)
     axes[1].set(xlabel="Chỗ nối cách lúc bắt đầu ngã", title="Cú ngã được khớp với tIoU ≥ 0,3")
     order = ["gop", "tach_rieng", "chi_cho_noi", "chi_cu_nga", "khong_bao"]
-    oname = {"gop": "gộp chỗ nối + ngã", "tach_rieng": "hai báo động riêng", "chi_cho_noi": "chỉ báo ở chỗ nối",
+    oname = {"gop": "chạm cả chỗ nối và ngã", "tach_rieng": "hai báo động riêng", "chi_cho_noi": "chỉ báo ở chỗ nối",
              "chi_cu_nga": "chỉ báo ở cú ngã", "khong_bao": "không báo"}
     ocol = {"gop": RED, "tach_rieng": "#d9a066", "chi_cho_noi": ORANGE, "chi_cu_nga": BLUE, "khong_bao": "#c9ced3"}
     left = np.zeros(3)
@@ -338,7 +340,7 @@ def _features(processed: Path, stream_id: str) -> np.ndarray:
 # Build
 # ---------------------------------------------------------------------------
 
-def build_report(src: Path, processed: Path, report_dir: Path = REPO_ROOT / "report") -> dict:
+def build_report(src: Path, processed: Path, report_dir: Path = REPO_ROOT / "report", with_pdf: bool = False) -> dict:
     from joins_visual_content import make_sections
     from joins_visual_render import render_latex, render_markdown, render_pdf
     d = read_inputs(src)
@@ -349,15 +351,17 @@ def build_report(src: Path, processed: Path, report_dir: Path = REPO_ROOT / "rep
     render_markdown(sections, md_path)
     tex_path, app_path = report_dir / "joins_visual_vi.tex", report_dir / "joins_visual_appendix_vi.tex"
     render_latex(sections, tex_path, app_path)
-    pdf_path = REPO_ROOT / "output" / "pdf" / "joins_visual_vi.pdf"
-    pending = pdf_path.with_name(".joins_visual_vi.pending.pdf")
-    render_pdf(sections, pending)
-    try:
-        pending.replace(pdf_path)
-    except PermissionError:                     # file đang mở trong trình đọc PDF trên Windows
-        pdf_path = pdf_path.with_name("joins_visual_vi_new.pdf")
-        pending.replace(pdf_path)
-    return {"pdf": str(pdf_path), "markdown": str(md_path), "tex": str(tex_path), "appendix": str(app_path),
+    pdf_path = None
+    if with_pdf:                                # PDF riêng chỉ để đọc nhanh; báo cáo chính là report_vi.tex
+        pdf_path = REPO_ROOT / "output" / "pdf" / "joins_visual_vi.pdf"
+        pending = pdf_path.with_name(".joins_visual_vi.pending.pdf")
+        render_pdf(sections, pending)
+        try:
+            pending.replace(pdf_path)
+        except PermissionError:                 # file đang mở trong trình đọc PDF trên Windows
+            pdf_path = pdf_path.with_name("joins_visual_vi_new.pdf")
+            pending.replace(pdf_path)
+    return {"pdf": str(pdf_path) if pdf_path else None, "markdown": str(md_path), "tex": str(tex_path), "appendix": str(app_path),
             "figures": {k: str(v) for k, v in figures.items()}}
 
 
@@ -365,8 +369,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--src", type=Path, default=REPO_ROOT / "data" / "interim" / "joins_visual")
     parser.add_argument("--processed", type=Path, default=REPO_ROOT / "data" / "processed")
+    parser.add_argument("--pdf", action="store_true", help="also write output/pdf/joins_visual_vi.pdf (not tracked)")
     args = parser.parse_args()
-    print(json.dumps(build_report(args.src, args.processed), ensure_ascii=True, indent=2))
+    print(json.dumps(build_report(args.src, args.processed, with_pdf=args.pdf), ensure_ascii=True, indent=2))
     return 0
 
 

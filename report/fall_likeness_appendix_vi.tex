@@ -9,7 +9,7 @@ Phần chính giải thích bằng lời và ví dụ. Các công thức dưới
 
 Hiệu tại frame đầu được đặt bằng 0 vì không có frame trước để trừ. Trung bình 25 điểm gồm mốc hiện tại, 12 mốc trước và 12 mốc sau. Ở hai mép luồng, bộ lọc phản chiếu các giá trị quanh mép để có đủ phần tử; tên trong code là reflect.
 
-Ngưỡng Q10 được lấy bằng cách sắp N điểm ngã hợp lệ từ thấp đến cao, đánh số từ 0, rồi lấy vị trí floor[0,1 \(\times\) (N\(-\)1)]. floor nghĩa là bỏ phần lẻ để lấy số nguyên phía dưới. Dùng điều kiện s \(\geq\) \(\tau\) giữ cả các điểm bằng ngưỡng. Các frame mang nhãn \(-\)1, tức ngã bị gắn cờ, không vào danh sách này hoặc phần được chấm theo frame.
+Ngưỡng Q10 được lấy bằng cách sắp N điểm ngã hợp lệ từ thấp đến cao, đánh số từ 0, rồi lấy vị trí floor[0.1 \(\times\) (N\(-\)1)]. floor nghĩa là bỏ phần lẻ để lấy số nguyên phía dưới. Dùng điều kiện s \(\geq\) \(\tau\) giữ cả các điểm bằng ngưỡng. Các frame mang nhãn \(-\)1, tức ngã bị gắn cờ, không vào danh sách này hoặc phần được chấm theo frame.
 
 \[
 E_t=\sum_{r=0}^{2}\sum_{b=0}^{367}(\hat{x}_{r,t,b}-\hat{x}_{r,t-1,b})^2
@@ -31,9 +31,9 @@ F1=\frac{2TP}{2TP+FP+FN}
 
 Cách đọc ROC, precision--recall, AUC và AP đã trình bày ở phần Tiền xử lý dữ liệu. Với hai hình dưới đây, bên trái nên giữ được nhiều frame ngã mà đánh dấu nhầm ít; bên phải nên giữ được nhiều frame ngã trong khi phần được đánh dấu vẫn có tỉ lệ đúng cao.
 
-Ở phép phân tích này, AUC là 0,9287, AP là 0,2119, còn ngã chỉ chiếm 1,64\% số frame được chấm. Điểm thường xếp ngã cao hơn sinh hoạt, nhưng phần không ngã quá nhiều: chỉ một phần nhỏ lọt qua cũng tạo ra nhiều báo nhầm. Vì vậy AUC cao chưa đủ để kết luận phát hiện sự kiện tốt, và không được hiểu thành độ chính xác 92,87\%.
+Ở phép phân tích này, AUC là 0.9287, AP là 0.2119, còn ngã chỉ chiếm 1.64\% số frame được chấm. Điểm thường xếp ngã cao hơn sinh hoạt, nhưng phần không ngã quá nhiều: chỉ một phần nhỏ lọt qua cũng tạo ra nhiều báo nhầm. Vì vậy AUC cao chưa đủ để kết luận phát hiện sự kiện tốt, và không được hiểu thành độ chính xác 92.87\%.
 
-Các đường cong dùng điểm sau nội suy và làm mượt ở đơn vị gốc, gộp 13 luồng và loại frame bị gắn cờ. Các báo động trong phần chính dùng ngưỡng riêng của từng lượt kiểm tra; không coi 13 ngưỡng đó là một mức cắt chung trên ROC. AP theo frame cũng không phải tỉ lệ báo đúng theo sự kiện 13,55\% trong phần chính.
+Các đường cong dùng điểm sau nội suy và làm mượt ở đơn vị gốc, gộp 13 luồng và loại frame bị gắn cờ. Các báo động trong phần chính dùng ngưỡng riêng của từng lượt kiểm tra; không coi 13 ngưỡng đó là một mức cắt chung trên ROC. AP theo frame cũng không phải tỉ lệ báo đúng theo sự kiện 13.55\% trong phần chính.
 
 \begin{figure}[htbp]
 \centering
@@ -41,6 +41,31 @@ Các đường cong dùng điểm sau nội suy và làm mượt ở đơn vị 
 \caption{Bên trái thể hiện đánh đổi giữa giữ frame ngã và đánh dấu nhầm; bên phải thể hiện tỉ lệ đúng khi cố giữ nhiều frame ngã hơn. Các trục ghi phần trăm. Hai hình chưa xét biên thời gian của khoảng báo động.}
 \label{fig:fall-likeness-7}
 \end{figure}
+
+\subsection{So sánh quy thuộc báo nhầm ở chỗ nối}
+
+Một báo động là cả một khoảng nên đỉnh và tâm có thể rơi vào hai nhóm khác nhau. Phần này giữ cách quy theo đỉnh để thống nhất các bảng bước 01. Để tách ảnh hưởng của vị trí quy thuộc, hai hàng đầu dưới đây dùng đúng cùng tập FP của bộ chấm chính thức ở mức tIoU 0.3.
+
+Cách lấy tâm trong PR \#5. Lấy trung bình thời điểm bắt đầu và kết thúc, nhân 50 rồi làm tròn đến chỉ số frame gần nhất bằng round; nếu vượt frame cuối thì lấy frame cuối. Trên cùng 912 FP, đổi đỉnh sang tâm làm số thuộc nối giảm từ 208 xuống 156. Không thay ngưỡng, khoảng dự đoán hay kết quả TP/FP của bộ chấm.
+
+Khác biệt về báo nhầm. PR \#5 gọi một khoảng là trúng nếu có phần giao thời gian dài hơn 0 với ngã hợp lệ; cách này không yêu cầu tIoU đạt 0.3 hoặc ghép một-một như bộ chấm chính thức. Trong dữ liệu này, 25 FP chính thức được cách đếm đó gọi là trúng vì có giao với ngã, dù tIoU lớn nhất vẫn dưới 0.3. Do đó mẫu số đổi từ 912 xuống 887, còn số ở nối theo tâm đổi từ 156 xuống 153.
+
+Khác biệt về thời gian. Bước 01 chia 169\,999 frame vùng nối cho toàn bộ 1\,112\,735 frame, được 15.3\%. PR \#5 loại frame ngã và ngã bị gắn cờ khỏi mẫu số, nên tỉ lệ thời gian vùng nối là 15.7\%. Cột cuối là tỉ lệ FP ở nối chia cho tỉ lệ thời gian tương ứng: bằng 1 là ngang mức trung bình; lớn hơn 1 là tập trung nhiều hơn.
+
+Diễn giải. Cách quy theo đỉnh nhấn mạnh nơi điểm cao nhất xuất hiện; cách quy theo tâm mô tả vị trí giữa khoảng báo động. Kết quả nhạy với cách quy thuộc và cách chấm, nên chưa đủ để kết luận chỗ nối gây toàn bộ các FP này, hoặc hiệu frame gần như không bị ảnh hưởng. Đối chiếu mã và định nghĩa của PR \#5 tại commit e6a6129f4686, hàm label\_alarms trong analysis\_joins.py.
+
+\begin{table}[htbp]
+\centering\small
+\begin{tabularx}{\linewidth}{Yrrrr}
+\toprule
+Cách đếm & FP nối / tổng FP & \% FP ở nối & \% thời gian nối & Gấp trung bình \\
+\midrule
+Chính thức, đỉnh & 208/912 & 22.8 & 15.3 & 1.49 \\
+Chính thức, tâm & 156/912 & 17.1 & 15.3 & 1.12 \\
+PR \#5, tâm & 153/887 & 17.2 & 15.7 & 1.10 \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \subsection{Các phép kiểm tra lại số liệu}
 
@@ -52,12 +77,12 @@ Các đường cong dùng điểm sau nội suy và làm mượt ở đơn vị 
 \testq{N.2}{Các nhóm và báo nhầm có bị đếm lặp không?}
 \testpart{Cách làm}{Cộng số frame của 26 nhóm; cộng TP, FP, FN của 13 lượt; cộng FP và đóng góp theo giờ của mọi nhóm.}
 \testpart{Kỳ vọng}{Tổng theo nhóm phải phủ đúng toàn bộ frame; mỗi FP xuất hiện đúng một lần; các tổng phải khớp bộ chấm chính thức.}
-\testpart{Kết quả}{Tổng nhóm là 1.112.735 frame; có 912 FP, tương ứng 147,53 báo nhầm/giờ toàn tập. Có 84 dự đoán được bỏ qua tại mức tIoU 0,3.}
+\testpart{Kết quả}{Tổng nhóm là 1\,112\,735 frame; có 912 FP, tương ứng 147.53 báo nhầm/giờ toàn tập. Có 84 dự đoán được bỏ qua tại mức tIoU 0.3.}
 
 \testq{N.3}{Kết quả có chứng minh điểm cao là ngã không?}
 \testpart{Cách làm}{So nhóm sinh hoạt với ngã, rồi ghép các frame và kiểm tra khoảng dự đoán bằng bộ chấm.}
 \testpart{Kỳ vọng}{Nếu điểm đủ phân biệt, sinh hoạt phải ít vượt mức cắt và ít gây báo nhầm.}
-\testpart{Kết quả}{Đi bộ và dọn dẹp vẫn có 78,7\% và 77,2\% frame vượt mức cắt; có 912 báo nhầm. Bằng chứng không ủng hộ việc chỉ dùng mức độ thay đổi tổng để nhận biết ngã.}
+\testpart{Kết quả}{Đi bộ và dọn dẹp vẫn có 78.7\% và 77.2\% frame vượt mức cắt; có 912 báo nhầm. Bằng chứng không ủng hộ việc chỉ dùng mức độ thay đổi tổng để nhận biết ngã.}
 
 \subsection{Bảng đầy đủ từng luồng và lượng dữ liệu của mỗi nhóm}
 
@@ -73,19 +98,19 @@ Tên và thứ tự nhóm giữ theo phần Gán nhóm cho từng frame để đ
 \toprule
 Luồng kiểm tra & Ngưỡng & \% frame ngã giữ được & F1 TB & FP/giờ \\
 \midrule
-train\_00 & 0,000005462 & 75,1 & 0,233 & 110,3 \\
-train\_01 & 0,000004132 & 93,0 & 0,239 & 151,1 \\
-train\_02 & 0,000004935 & 86,0 & 0,205 & 155,0 \\
-train\_03 & 0,000003860 & 95,6 & 0,305 & 104,2 \\
-train\_04 & 0,000004783 & 87,4 & 0,202 & 165,2 \\
-train\_05 & 0,000004572 & 89,9 & 0,168 & 165,1 \\
-train\_06 & 0,000003732 & 99,9 & 0,187 & 167,1 \\
-train\_07 & 0,000003688 & 100,0 & 0,139 & 197,7 \\
-train\_08 & 0,000003876 & 97,5 & 0,211 & 140,5 \\
-train\_09 & 0,000005155 & 81,9 & 0,197 & 126,7 \\
-train\_10 & 0,000005244 & 70,5 & 0,115 & 161,6 \\
-train\_11 & 0,000004322 & 91,1 & 0,222 & 157,6 \\
-train\_12 & 0,000004094 & 99,8 & 0,222 & 98,2 \\
+train\_00 & 0.000005462 & 75.1 & 0.233 & 110.3 \\
+train\_01 & 0.000004132 & 93.0 & 0.239 & 151.1 \\
+train\_02 & 0.000004935 & 86.0 & 0.205 & 155.0 \\
+train\_03 & 0.000003860 & 95.6 & 0.305 & 104.2 \\
+train\_04 & 0.000004783 & 87.4 & 0.202 & 165.2 \\
+train\_05 & 0.000004572 & 89.9 & 0.168 & 165.1 \\
+train\_06 & 0.000003732 & 99.9 & 0.187 & 167.1 \\
+train\_07 & 0.000003688 & 100.0 & 0.139 & 197.7 \\
+train\_08 & 0.000003876 & 97.5 & 0.211 & 140.5 \\
+train\_09 & 0.000005155 & 81.9 & 0.197 & 126.7 \\
+train\_10 & 0.000005244 & 70.5 & 0.115 & 161.6 \\
+train\_11 & 0.000004322 & 91.1 & 0.222 & 157.6 \\
+train\_12 & 0.000004094 & 99.8 & 0.222 & 98.2 \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -96,32 +121,32 @@ train\_12 & 0,000004094 & 99,8 & 0,222 & 98,2 \\
 \toprule
 Nhóm trong file & Phút & Đoạn nguồn & Bản ghi gốc \\
 \midrule
-fall & 6,00 & 186 & 186 \\
-fall\_flagged & 4,93 & 173 & 173 \\
-join\_adl\_adl & 34,73 & 1312 & 95 \\
-join\_adl\_fall & 9,29 & 567 & 352 \\
-join\_fall\_adl & 9,50 & 576 & 374 \\
-join\_fall\_fall & 2,04 & 116 & 116 \\
-join\_other & 1,11 & 50 & 44 \\
-pre\_fall & 11,10 & 313 & 313 \\
-post\_fall & 38,52 & 359 & 359 \\
-Boire & 3,97 & 33 & 6 \\
-Dormir & 8,55 & 56 & 6 \\
-Enfiler\_une\_veste & 4,58 & 42 & 6 \\
-Faire\_menage & 18,42 & 99 & 6 \\
-Faire\_pates & 48,08 & 250 & 6 \\
-Faire\_the & 26,07 & 144 & 6 \\
-Faire\_vaisselle & 14,70 & 91 & 6 \\
-Laver\_dents & 23,14 & 135 & 6 \\
-Laver\_mains & 4,19 & 29 & 6 \\
-Lire\_livre & 17,65 & 103 & 6 \\
-Manger & 17,90 & 101 & 6 \\
-Marcher & 4,10 & 35 & 6 \\
-Mettre\_des\_chaussures & 6,44 & 50 & 6 \\
-Prendre\_medicaments & 4,60 & 33 & 6 \\
-Utiliser\_ordinateur & 18,02 & 104 & 6 \\
-Autre & 22,23 & 12 & 12 \\
-Empty & 11,06 & 6 & 6 \\
+fall & 6.00 & 186 & 186 \\
+fall\_flagged & 4.93 & 173 & 173 \\
+join\_adl\_adl & 34.73 & 1\,312 & 95 \\
+join\_adl\_fall & 9.29 & 567 & 352 \\
+join\_fall\_adl & 9.50 & 576 & 374 \\
+join\_fall\_fall & 2.04 & 116 & 116 \\
+join\_other & 1.11 & 50 & 44 \\
+pre\_fall & 11.10 & 313 & 313 \\
+post\_fall & 38.52 & 359 & 359 \\
+Boire & 3.97 & 33 & 6 \\
+Dormir & 8.55 & 56 & 6 \\
+Enfiler\_une\_veste & 4.58 & 42 & 6 \\
+Faire\_menage & 18.42 & 99 & 6 \\
+Faire\_pates & 48.08 & 250 & 6 \\
+Faire\_the & 26.07 & 144 & 6 \\
+Faire\_vaisselle & 14.70 & 91 & 6 \\
+Laver\_dents & 23.14 & 135 & 6 \\
+Laver\_mains & 4.19 & 29 & 6 \\
+Lire\_livre & 17.65 & 103 & 6 \\
+Manger & 17.90 & 101 & 6 \\
+Marcher & 4.10 & 35 & 6 \\
+Mettre\_des\_chaussures & 6.44 & 50 & 6 \\
+Prendre\_medicaments & 4.60 & 33 & 6 \\
+Utiliser\_ordinateur & 18.02 & 104 & 6 \\
+Autre & 22.23 & 12 & 12 \\
+Empty & 11.06 & 6 & 6 \\
 \bottomrule
 \end{tabularx}
 \end{table}

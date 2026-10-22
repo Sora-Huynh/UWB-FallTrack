@@ -1,9 +1,26 @@
 \documentclass[11pt,a4paper]{article}
 
-\usepackage[T5]{fontenc}
-\usepackage[utf8]{inputenc}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T5]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+  \setmainfont{lmroman10-regular.otf}[
+    BoldFont=lmroman10-bold.otf,
+    ItalicFont=lmroman10-italic.otf,
+    BoldItalicFont=lmroman10-bolditalic.otf]
+  \setsansfont{lmsans10-regular.otf}[
+    BoldFont=lmsans10-bold.otf,
+    ItalicFont=lmsans10-oblique.otf,
+    BoldItalicFont=lmsans10-boldoblique.otf]
+  \setmonofont{lmmono10-regular.otf}[
+    BoldFont=lmmonolt10-bold.otf,
+    ItalicFont=lmmono10-italic.otf,
+    BoldItalicFont=lmmonolt10-boldoblique.otf]
+\fi
 \usepackage[vietnamese]{babel}
-\usepackage{lmodern}
 \usepackage[margin=2.5cm]{geometry}
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
@@ -20,6 +37,7 @@
 \usepackage[hidelinks]{hyperref}
 
 \setlist{itemsep=2pt,topsep=4pt}
+\setlength{\emergencystretch}{1em}
 \renewcommand\Affilfont{\small}
 \renewcommand\Authsep{, }
 \renewcommand\Authand{, }
@@ -133,7 +151,7 @@ Một cú ngã bị \emph{gắn cờ} khi bị đánh dấu chất lượng th�
 
 \subsection{Quy tắc sử dụng dữ liệu}\label{sec:protocol}
 
-Các phân tích trong báo cáo tuân theo một quy tắc: \textbf{mọi lựa chọn thiết kế chỉ dựa trên 13 luồng train}. Quy tắc này áp dụng cho tiền xử lý, tham số, thống kê chuẩn hoá, mô hình và ngưỡng. Năm luồng validation không tham gia các phép kiểm chứng này. Phép đặt ngưỡng được đo bằng kiểm tra chéo theo luồng bên trong tập train; đánh giá cuối trên dữ liệu ngoài quá trình thiết kế không nằm trong phạm vi kết quả được trình bày.
+Các phân tích trong báo cáo tuân theo một quy tắc: \textbf{mọi lựa chọn thiết kế chỉ dựa trên 13 luồng train}. Quy tắc này áp dụng cho tiền xử lý, tham số, thống kê chuẩn hoá, mô hình và ngưỡng. Năm luồng validation không được dùng để chọn hay tinh chỉnh phương pháp; chúng được để dành cho đánh giá cuối. Phép đặt ngưỡng được đo bằng kiểm tra chéo theo luồng bên trong tập train. Việc validation đã được xem ở giai đoạn khám phá ban đầu được ghi nhận riêng trong mục~\ref{sec:discussion}; không diễn giải tập này như dữ liệu hoàn toàn chưa từng được quan sát.
 
 So sánh giữa các phương pháp dùng cả 13 luồng train. Các phân tích chi tiết dùng hai luồng train có frame lặp nặng nhất, \texttt{train\_02} (chuỗi lặp dài nhất) và \texttt{train\_04} (lặp nhiều nhất), chọn bằng cách xếp hạng 13 luồng train theo ba chỉ số về frame lặp (mục~\ref{sec:step1}, Hình~\ref{fig:repstreams}), để xem xét từng bước ở nơi frame lặp nặng nhất. Cả hai đều là luồng đầy đủ, có 17 và 16 cú ngã được đánh giá, đủ bốn kiểu ngã, ba bộ dữ liệu té ngã và 15 hoạt động sinh hoạt. Phân tích nhầm lẫn ở mục~\ref{sec:fall-likeness} dùng cả 13 luồng: mỗi lượt chọn ngưỡng trên 12 luồng và đo trên luồng còn lại.
 
@@ -179,21 +197,25 @@ Chúng tôi dùng bộ chấm điểm qua một lớp bọc chấm riêng từng
 
 \input{fall_likeness_vi.tex}
 
+\input{joins_visual_vi.tex}
+
 % =====================================================================
 % =====================================================================
 \section{Thảo luận và hạn chế}\label{sec:discussion}
 
-\paragraph{Bằng chứng cho thấy được gì.} Các lựa chọn tiền xử lý dựa trên phân tích dữ liệu và các thước đo xếp hạng theo frame của năng lượng chuyển động. Phép đặt ngưỡng ở mục~\ref{sec:fall-likeness} nối các thước đo này với chất lượng sự kiện: giữ 89.96\% frame ngã ngoài lượt chọn ngưỡng nhưng chỉ đạt F1 sự kiện trung bình 0.2004, với 147.53 báo động nhầm mỗi giờ. Kết quả cho thấy riêng độ mạnh chuyển động chưa đủ để phân biệt và định vị cú ngã. Phép phân tích này chưa so sánh các biến thể tiền xử lý ở mức sự kiện; việc đó cần giữ cố định bộ phát hiện và lần lượt thay nội suy, cách loại nền, cách ghép biên độ, cắt/gộp bin và nén log. Các lựa chọn ở mục~\ref{sec:preprocess} vì vậy vẫn là giả thuyết thiết kế cần kiểm chứng thêm.
+\paragraph{Bằng chứng cho thấy được gì.} Các lựa chọn tiền xử lý dựa trên phân tích dữ liệu và các thước đo xếp hạng theo frame của năng lượng chuyển động. Phép đặt ngưỡng ở mục~\ref{sec:fall-likeness} nối các thước đo này với chất lượng sự kiện: giữ 89.96\% frame ngã ngoài lượt chọn ngưỡng nhưng chỉ đạt F1 sự kiện trung bình 0.2004, với 147.53 báo động nhầm mỗi giờ. Kết quả cho thấy riêng độ mạnh chuyển động chưa đủ để phân biệt và định vị cú ngã. Phép phân tích này chưa so sánh các biến thể tiền xử lý ở mức sự kiện; việc đó cần giữ cố định bộ phát hiện và lần lượt thay nội suy, cách loại nền, cách ghép biên độ, cắt/gộp bin và nén log. Các lựa chọn ở mục~\ref{sec:preprocess} vì vậy vẫn là giả thuyết thiết kế cần phân tích thêm.
 
 \paragraph{Định dạng tín hiệu chưa có tài liệu.} Cách sắp xếp I/Q của 368 giá trị được suy ra từ dữ liệu. Năm phép phân tích phù hợp với nó nhưng không phép nào là chứng minh, và gói dữ liệu không có tài liệu định dạng nào xác nhận~\cite{abc2027}. Biến thể giữ nguyên 368 giá trị giúp quy trình không phụ thuộc vào giả thuyết này.
 
 \paragraph{Phạm vi của các phân tích.} Các phân tích chi tiết về tiền xử lý dùng hai luồng train bị frame lặp ảnh hưởng nặng nhất; các so sánh giữa phương pháp và phép kiểm tra chéo điểm chuyển động dùng cả 13 luồng train. Mọi bước xử lý đều chạy offline trên luồng hoàn chỉnh (mục~\ref{sec:preprocess}); một bộ phát hiện thời gian thực sẽ phải giới hạn phần nhìn trước của nội suy và làm mượt.
 
-\paragraph{Độ độc lập của phép đánh giá.} Kiểm tra chéo theo luồng loại luồng đang đo khỏi tập chọn ngưỡng, nhưng không đồng nghĩa với tách bản ghi nguồn hoặc người tham gia. Cả 13 lượt đều có bản ghi sinh hoạt xuất hiện ở hai phía phép chia (mục~\ref{sec:fall-likeness}). Ngưỡng chỉ dùng frame ngã hợp lệ để fit, song các thống kê báo động nhầm vẫn có thể tương quan do tái sử dụng nguồn. Kết quả là phép kiểm chứng nội bộ, chưa suy rộng thành hiệu năng trên bản ghi hoặc người mới.
+\paragraph{Việc dùng các luồng validation.} Các luồng validation đã được xem trong giai đoạn khám phá ban đầu, trước khi áp dụng quy tắc ở mục~\ref{sec:protocol}. Khi làm lại các phân tích trên luồng train, không có lựa chọn tiền xử lý nào thay đổi, nhưng các luồng validation không còn hoàn toàn \emph{chưa được nhìn thấy}. Từ nay, việc chọn mô hình sẽ dùng kiểm tra chéo theo luồng bên trong tập train.
+
+\paragraph{Độ độc lập của phép đánh giá.} Kiểm tra chéo theo luồng loại luồng đang đo khỏi tập chọn ngưỡng, nhưng không đồng nghĩa với tách bản ghi nguồn hoặc người tham gia. Cả 13 lượt đều có bản ghi sinh hoạt xuất hiện ở hai phía phép chia (mục~\ref{sec:fall-likeness}). Ngưỡng chỉ dùng frame ngã hợp lệ để fit, song các thống kê báo động nhầm vẫn có thể tương quan do tái sử dụng nguồn. Kết quả là phân tích nội bộ, chưa suy rộng thành hiệu năng trên bản ghi hoặc người mới.
 
 \paragraph{Ngã mô phỏng và vị trí cố định.} Các cú ngã được mô phỏng trên tấm đệm ở ba vị trí cố định, còn các hoạt động được ghi ở những chỗ khác trong căn hộ. Theo ban tổ chức, cửa sổ ngay trước cú ngã vẫn dễ phân biệt với hoạt động sinh hoạt~\cite{abc2027}. Vì vậy mô hình có thể học người đang ở \emph{đâu} thay vì người chuyển động \emph{thế nào}, và điều đó sẽ không áp dụng được cho cú ngã thật. Kênh EMA giữ lại một phần thông tin tĩnh này, nên bộ phát hiện sẽ cần được kiểm tra xem có dựa vào ``lối tắt'' này không, ví dụ bằng cách so chuyển động trước cú ngã với chuyển động trong các hoạt động ở vị trí tương tự.
 
-\paragraph{Chỗ nối nhân tạo.} Các luồng được ghép từ những bản ghi riêng biệt. Đoạn chuyển trộn ở chỗ nối dài 0.2~giây, nhưng bộ sinh luồng rút ngắn nó khi cú ngã bắt đầu ngay tại chỗ nối~\cite{abc2027}. Trên 13 luồng train, 21 trong 1\,745 chỗ nối ngắn hơn 0.2~giây, trong đó 19 chỗ là cắt thẳng; tại mỗi chỗ đều có một cú ngã bắt đầu, và cả 21 cú ngã này đều bị gắn cờ cần xem lại. Khi chấm điểm, chúng là vùng bỏ qua, nhưng nếu dùng các cú ngã bị gắn cờ để huấn luyện, mô hình có thể học rằng một chỗ cắt thẳng đánh dấu lúc bắt đầu ngã. Với hiệu frame và ngưỡng đã chọn, riêng vùng nối sinh hoạt--sinh hoạt đóng góp 149 báo động nhầm, tương đương 24.10 báo động mỗi giờ toàn bộ train (mục~\ref{sec:fall-likeness}). Nhóm tại đỉnh điểm giúp tìm nơi cần xem sâu, nhưng chưa xác định nguyên nhân vật lý. Bản ghi liên tục thật không có những chỗ nối như vậy, nên kết quả trên chỗ nối nói lên ít về sử dụng thực tế.
+\paragraph{Chỗ nối nhân tạo.} Các luồng được ghép từ những bản ghi riêng biệt. Đoạn chuyển trộn ở chỗ nối dài 0.2~giây, nhưng bộ sinh luồng rút ngắn nó khi cú ngã bắt đầu ngay tại chỗ nối~\cite{abc2027}. Trên 13 luồng train, 21 trong 1\,745 chỗ nối ngắn hơn 0.2~giây, trong đó 19 chỗ là cắt thẳng. Cả 21 chỗ nằm ngay trước một cú ngã bị gắn cờ cần xem lại; riêng 19 cú ngã ở chỗ cắt thẳng bắt đầu đúng tại chỗ nối. Khi chấm điểm, chúng là vùng bỏ qua, nhưng nếu dùng các cú ngã bị gắn cờ để huấn luyện, mô hình có thể học rằng một chỗ cắt thẳng đánh dấu lúc bắt đầu ngã. Với hiệu frame và ngưỡng đã chọn, cả năm nhóm nối chứa đỉnh của 208/912 báo động nhầm (22.8\%), trong khi chỉ chiếm 15.3\% toàn bộ thời gian train: mức tập trung cao gấp 1.49 lần trung bình theo thời gian. Trên cùng 912 FP, lấy nhóm ở tâm cho 156/912 (17.1\%). Tỉ lệ 17.2\% của phần phân tích chỗ nối còn dùng quy tắc chồng lấn để xác định báo nhầm và bỏ frame ngã cùng ngã bị gắn cờ khỏi mẫu số thời gian~\cite{joins-analysis}; Phụ lục~\ref{app:fall-likeness} đối chiếu rõ ba cách đếm. Đây là mô tả vị trí báo nhầm, chưa xác định nguyên nhân vật lý hoặc chứng minh hiệu frame gần như không bị ảnh hưởng. Bản ghi liên tục thật không có những chỗ nối như vậy, nên kết quả trên chỗ nối nói lên ít về sử dụng thực tế.
 
 \paragraph{Nhãn và số cú ngã.} Biên cú ngã sai lệch $\pm 0.5$ đến 1~giây~\cite{abc2027}, xấp xỉ dung sai cần để đạt tIoU~0.5 (mục~2). Với bộ chấm điểm chính thức và các cú ngã bị gắn cờ được bỏ qua, 186 trong 359 cú ngã train được đánh giá; 104 trong 173 cú bị gắn cờ thuộc bộ dữ liệu té ngã thứ~3, nơi phản hồi radar thường yếu. Khi kiểm tra chéo trên vài luồng train, mỗi lượt chỉ có vài chục cú ngã được đánh giá, nên các khác biệt nhỏ giữa phương pháp sẽ không có ý nghĩa thống kê. Tập train, validation và test cũng dùng những người khác nhau, và danh tính người tham gia không được đồng bộ giữa kho té ngã và kho sinh hoạt~\cite{abc2027}.
 
@@ -202,6 +224,7 @@ Chúng tôi dùng bộ chấm điểm qua một lớp bọc chấm riêng từng
 \renewcommand{\refname}{Tài liệu tham khảo}
 \begin{thebibliography}{9}
   \bibitem{abc2027} LIARA Laboratory (Université du Québec à Chicoutimi) và Sozo Laboratory (Kyushu Institute of Technology), \emph{9th ABC Challenge 2027: UWB-FallTrack}, bản phát hành \texttt{abc2027\_uwb\_train\_v1}: \texttt{README.md} và gói Python \texttt{abc2027} v0.1.0 (bộ chấm điểm, baseline, loại nền, gán nhãn và tạo luồng), 2026. CC~BY-NC~4.0. \href{https://sites.google.com/view/abc2027-uwbfalltrack-challenge}{sites.google.com/view/abc2027-uwbfalltrack-challenge}
+  \bibitem{joins-analysis} UWB-FallTrack, \emph{Phân tích chỗ nối}, PR~\#5, commit \texttt{e6a6129f4686}, 2026. Quy tắc gắn nhãn báo động và lấy nhóm ở tâm trong \texttt{label\_alarms}, \texttt{analysis\_joins.py}. \href{https://github.com/Sora-Huynh/UWB-FallTrack/blob/e6a6129f46864473159bc5f353c13847662eb9f1/src/uwb_falltrack/analysis_joins.py#L88-L129}{Mã nguồn và định nghĩa dùng để đối chiếu}.
   \bibitem{maitre2021} J.~Maitre, K.~Bouchard và S.~Gaboury, ``Fall detection with UWB radars and CNN-LSTM architecture'', \emph{IEEE Journal of Biomedical and Health Informatics}, 25(4):1273--1283, 2021. \href{https://doi.org/10.1109/JBHI.2020.3027967}{doi:10.1109/JBHI.2020.3027967}
   \bibitem{imbeault2023} T.~Imbeault-Nepton et al., ``Fall detection from UWB radars: a comparative analysis of deep learning and classical machine learning techniques'', \emph{ACM GoodIT 2023}, 197--204, 2023. \href{https://doi.org/10.1145/3582515.3609535}{doi:10.1145/3582515.3609535}
   \bibitem{abudalfa2025trpro} S.~Abudalfa và K.~Bouchard, ``Transfer learning using computer vision models for fall detection from UWB radars'', \emph{Transportation Research Procedia}, 84:19--26, 2025. \href{https://doi.org/10.1016/j.trpro.2025.03.039}{doi:10.1016/j.trpro.2025.03.039}
@@ -214,5 +237,6 @@ Chúng tôi dùng bộ chấm điểm qua một lớp bọc chấm riêng từng
 \input{appendix_vi.tex}
 \input{framegroups_appendix_vi.tex}
 \input{fall_likeness_appendix_vi.tex}
+\input{joins_visual_appendix_vi.tex}
 
 \end{document}

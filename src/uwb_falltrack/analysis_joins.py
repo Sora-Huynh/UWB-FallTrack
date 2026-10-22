@@ -28,14 +28,21 @@ MERGE_GAP_S = 0.8           # ... sau khi gộp các đoạn cách nhau dưới 
 def threshold_for_recall(fall_scores: np.ndarray, recall: float = 0.9) -> float:
     """Ngưỡng để ít nhất ``recall`` phần frame ngã có điểm >= ngưỡng. Chỉ gọi với dữ liệu TRAIN.
 
-    Dùng phân vị ``1 - recall`` kiểu ``lower`` (lấy một điểm có sẵn, không nội suy) giống
-    ``fit_threshold`` của bước 01, nên với cùng điểm sẽ cho đúng cùng ngưỡng.
+    Với ``recall = 0.9`` (quy tắc của bước 01), gọi thẳng ``analysis_scores.fit_threshold`` để hai bước
+    không thể lệch nhau. Giá trị ``recall`` khác dùng cùng công thức (phân vị ``1 - recall`` kiểu ``lower``).
     """
     fall_scores = np.asarray(fall_scores, dtype=np.float64)
     if fall_scores.size == 0:
         raise ValueError("không có frame ngã nào")
+    if abs(recall - 0.9) < 1e-12:
+        from .analysis_scores import fit_threshold
+        return float(fit_threshold(fall_scores, np.ones(len(fall_scores), dtype=np.int8))["value"])
+    return _threshold_reference(fall_scores, recall)
+
+
+def _threshold_reference(fall_scores: np.ndarray, recall: float) -> float:
     q = round(1.0 - recall, 12)          # 1 - 0.9 = 0.0999…98 trong số thực; làm tròn để đúng 0.1 như bước 01
-    return float(np.quantile(fall_scores, q, method="lower"))
+    return float(np.quantile(np.asarray(fall_scores, dtype=np.float64), q, method="lower"))
 
 
 def alarms_from_score(score: np.ndarray, threshold: float, rate: float = RATE_HZ,
@@ -46,12 +53,22 @@ def alarms_from_score(score: np.ndarray, threshold: float, rate: float = RATE_HZ
     2. Gộp hai đoạn nếu khoảng hở giữa chúng nhỏ hơn ``gap_s``.
     3. Bỏ các đoạn (sau khi gộp) ngắn hơn ``min_s``.
 
-    Trả về DataFrame: ``t_start``, ``t_end`` (giây, t_end loại trừ), ``score`` (điểm lớn nhất trong đoạn),
-    ``t_peak`` (thời điểm điểm lớn nhất).
+    Với tham số mặc định (50 Hz, 0.6 s, 0.8 s) gọi thẳng ``analysis_scores.alarms_from_scores`` của
+    bước 01. Trả về DataFrame: ``t_start``, ``t_end`` (giây, t_end loại trừ), ``score`` (điểm lớn nhất
+    trong đoạn), ``t_peak`` (thời điểm điểm lớn nhất, đỉnh đầu tiên nếu bằng nhau).
     """
+    cols = ["t_start", "t_end", "score", "t_peak"]
+    if rate == RATE_HZ and min_s == MIN_ALARM_S and gap_s == MERGE_GAP_S:
+        from .analysis_scores import alarms_from_scores
+        ev = alarms_from_scores(np.asarray(score), threshold)
+        return pd.DataFrame([(e["t_start"], e["t_end"], e["score"], e["peak_frame"] / rate) for e in ev], columns=cols)
+    return _alarms_reference(score, threshold, rate, min_s, gap_s)
+
+
+def _alarms_reference(score, threshold, rate=RATE_HZ, min_s=MIN_ALARM_S, gap_s=MERGE_GAP_S) -> pd.DataFrame:
+    """Cài đặt độc lập của cùng quy tắc, dùng cho tham số khác mặc định và để kiểm thử đối chiếu."""
     score = np.asarray(score, dtype=np.float64)
-    above = score >= threshold
-    idx = np.flatnonzero(above)
+    idx = np.flatnonzero(score >= threshold)
     cols = ["t_start", "t_end", "score", "t_peak"]
     if idx.size == 0:
         return pd.DataFrame(columns=cols)
@@ -171,7 +188,10 @@ def boundary_table(alarms: pd.DataFrame, falls_eval: pd.DataFrame, joins: list[d
     trước tới lúc bắt đầu ngã); ``post_join`` (từ lúc kết thúc ngã tới tâm chỗ nối gần nhất phía sau);
     ``iou`` (tIoU lớn nhất với một báo động); ``start_err``, ``end_err`` (báo động trừ nhãn, giây;
     âm = báo động bắt đầu/kết thúc sớm hơn nhãn); ``covers_join`` (báo động khớp nhất có chạm cửa sổ
-    ±1 s của chỗ nối phía trước hoặc phía sau không, tức là bị kéo dài sang chỗ nối).
+    ±1 s của chỗ nối phía trước hoặc phía sau không). ``covers_join`` chỉ nói báo động *chạm* cửa sổ, chưa
+    chứng minh bị chỗ nối kéo lệch: báo động bắt đầu sớm 0,02 s vẫn có thể chạm cửa sổ ±1 s.
+    ``covers_center``: báo động khớp nhất chứa luôn **tâm** chỗ nối phía trước (t_start ≤ tâm < t_end),
+    phép đo chặt hơn cho việc biên đầu bị kéo về chỗ nối.
     """
     jt = np.sort(np.array([j["time"] for j in joins], dtype=np.float64))
     rows = []
@@ -185,6 +205,7 @@ def boundary_table(alarms: pd.DataFrame, falls_eval: pd.DataFrame, joins: list[d
             if v > iou:
                 best, iou = a, v
         covers = False
+        center = bool(best is not None and before.size and best.t_start <= before.max() < best.t_end)
         if best is not None:
             for j in (before.max() if before.size else None, after.min() if after.size else None):
                 if j is not None and best.t_start < j + JOIN_HALF_S and best.t_end > j - JOIN_HALF_S:
@@ -192,7 +213,7 @@ def boundary_table(alarms: pd.DataFrame, falls_eval: pd.DataFrame, joins: list[d
         rows.append(dict(t_start=e.t_start, t_end=e.t_end, pre_join=pre, post_join=post, iou=iou,
                          start_err=(best.t_start - e.t_start) if best is not None else np.nan,
                          end_err=(best.t_end - e.t_end) if best is not None else np.nan,
-                         covers_join=covers))
+                         covers_join=covers, covers_center=center))
     return pd.DataFrame(rows)
 
 
@@ -200,7 +221,10 @@ def near_join_outcomes(alarms: pd.DataFrame, falls_eval: pd.DataFrame, joins: li
                        max_pre_s: float = 3.0) -> pd.DataFrame:
     """Phân loại các cú ngã có chỗ nối phía trước trong vòng ``max_pre_s`` giây.
 
-    - ``gop``: một báo động chạm cả chỗ nối và cú ngã (biên bắt đầu bị kéo về chỗ nối);
+    - ``gop``: một báo động chạm cả cửa sổ ±1 s của chỗ nối và cú ngã. Đây chỉ là "chạm cả hai vùng":
+      báo động bắt đầu sớm 0,02 s so với cú ngã vẫn có thể chạm cửa sổ. Phép đo chặt hơn nằm ở hai cột
+      ``contains_center`` (một báo động chạm cú ngã chứa luôn tâm chỗ nối) và ``lead_s`` (cú ngã bắt đầu
+      sau lúc báo động sớm nhất chạm nó bắt đầu bao nhiêu giây; NaN nếu không có báo động nào chạm cú ngã);
     - ``tach_rieng``: có báo động ở chỗ nối và một báo động khác ở cú ngã;
     - ``chi_cho_noi``: chỉ báo ở chỗ nối, bỏ lỡ cú ngã;
     - ``chi_cu_nga``: chỉ báo ở cú ngã;
@@ -225,8 +249,11 @@ def near_join_outcomes(alarms: pd.DataFrame, falls_eval: pd.DataFrame, joins: li
             kind = "chi_cu_nga"
         else:
             kind = "khong_bao"
-        rows.append(dict(t_start=e.t_start, pre_join=e.t_start - j, outcome=kind))
-    return pd.DataFrame(rows, columns=["t_start", "pre_join", "outcome"])
+        on_f = alarms.loc[sorted(at_f)] if at_f else alarms.iloc[0:0]
+        contains = bool(((on_f["t_start"] <= j) & (on_f["t_end"] > j)).any())
+        lead = float(e.t_start - on_f["t_start"].min()) if len(on_f) else np.nan
+        rows.append(dict(t_start=e.t_start, pre_join=e.t_start - j, outcome=kind, contains_center=contains, lead_s=lead))
+    return pd.DataFrame(rows, columns=["t_start", "pre_join", "outcome", "contains_center", "lead_s"])
 
 
 # ---------------------------------------------------------------------------
@@ -270,9 +297,14 @@ def loso_thresholds(scores: dict, fall_masks: dict, recall: float = 0.9) -> dict
     """Ngưỡng "bỏ ra một luồng": với mỗi luồng ``s``, ngưỡng được chọn trên MỌI LUỒNG KHÁC
     sao cho ``recall`` phần frame ngã của các luồng đó vượt ngưỡng, rồi mới áp dụng cho ``s``.
 
-    ``scores``: {luồng: điểm (T,)}; ``fall_masks``: {luồng: mask bool (T,) của frame ``fall``}.
-    Trả về {luồng: ngưỡng}.
+    Với đúng 13 luồng train và ``recall = 0.9``, gọi thẳng ``analysis_scores.fit_loso_thresholds``
+    của bước 01. ``scores``: {luồng: điểm (T,)}; ``fall_masks``: {luồng: mask bool (T,) của frame
+    ``fall``}. Trả về {luồng: ngưỡng}.
     """
+    from .analysis_scores import TRAIN_STREAM_IDS, fit_loso_thresholds
+    if abs(recall - 0.9) < 1e-12 and set(scores) == set(TRAIN_STREAM_IDS) and len(scores) == len(TRAIN_STREAM_IDS):
+        streams = {s: {"scores": np.asarray(scores[s]), "labels": np.asarray(fall_masks[s]).astype(np.int8)} for s in scores}
+        return {s: float(f["threshold"]) for s, f in fit_loso_thresholds(streams).items()}
     out = {}
     for s in scores:
         others = np.concatenate([scores[o][fall_masks[o]] for o in scores if o != s])

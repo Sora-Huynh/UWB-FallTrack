@@ -30,11 +30,13 @@ Báo nhầm ở bước này đếm theo chồng lấn (để tìm nguồn), nê
 | Baseline: báo nhầm có tâm trong cửa sổ chỗ nối / thời gian các cửa sổ chiếm | 78,7% / 15,7% |
 | Baseline: tỉ lệ chỗ nối bị báo nhầm, nối giáp bản ghi ngã / nối sinh hoạt–sinh hoạt | 22–33% / 1,9% |
 | Ngưỡng hiệu frame: frame ngã giữ được, gộp 13 luồng | 89,96% (trùng bước 01) |
-| Frame trong cửa sổ chỗ nối vượt ngưỡng: EMA τ = 1 s / hiệu frame / sinh hoạt (EMA) | 62–68% / 18–23% / 19% |
+| Frame trong cửa sổ chỗ nối vượt ngưỡng: EMA τ = 1 s / hiệu frame (15 hoạt động sinh hoạt: 17,8% / 17,5%) | 62–68% / 18–23% |
+| `join_adl_adl` bị báo nhầm so với mốc ngẫu nhiên trong sinh hoạt: EMA / hiệu frame | 92% vs 31% / 39% vs 24% (gấp 2,98 / 1,66 lần, Fisher p < 0,001) |
 | Báo nhầm có tâm ở chỗ nối: EMA τ = 1 s / hiệu frame | 56,5% / 17,2% |
-| Cú ngã có chỗ nối ≤ 3 s phía trước bị gộp với chỗ nối: EMA / hiệu frame | 79/86 / 23/86 |
+| Cú ngã có chỗ nối ≤ 3 s phía trước, báo động chạm cả hai vùng (đo lỏng): EMA / hiệu frame | 79/86 / 23/86 |
+| Như trên, bị kéo lệch theo phép đo chặt (chứa tâm chỗ nối, sớm ≥ 0,5 s): EMA / hiệu frame | 79/86 / 17/86 |
 
-**Kết luận:** chỗ nối gây báo nhầm chủ yếu qua kênh EMA (bước nhảy nền để lại đuôi vài giây), còn hiệu frame gần như không bị ảnh hưởng. Nếu điểm chính dựa trên hiệu frame thì không cần xử lý riêng chỗ nối; nếu dùng EMA thì cần đặt lại EMA khi nền nhảy, thêm đặc trưng bước nhảy nền tính từ tín hiệu, hoặc chỉ dùng EMA làm kênh phụ.
+**Kết luận:** chỗ nối gây báo nhầm chủ yếu qua kênh EMA (bước nhảy nền để lại đuôi vài giây). Hiệu frame ít nhạy hơn rõ rệt nhưng không miễn nhiễm (`join_adl_adl` gấp 1,66 lần mốc; 17/86 cú ngã bị kéo lệch theo phép đo chặt). Với cấu hình hiện tại chưa có bằng chứng cần thêm xử lý riêng cho chỗ nối khi dùng hiệu frame làm kênh chính, nhưng phải kiểm chứng ở mức sự kiện với mô hình thật. Nếu dùng EMA thì cần đặt lại EMA khi nền nhảy, thêm đặc trưng bước nhảy nền tính từ tín hiệu, hoặc chỉ dùng EMA làm kênh phụ.
 
 ---
 
@@ -57,7 +59,7 @@ Báo nhầm ở bước này đếm theo chồng lấn (để tìm nguồn), nê
 | Độ trải hiệu frame theo luồng: cú ngã thấp nhất / sinh hoạt mạnh cao nhất | 52,1 / 58–62 bin (chồng lấn) |
 | EMA sau − trước của cú ngã (trung vị) | −0,80 (ngược kỳ vọng) |
 
-**Kết luận:** cú ngã khác sinh hoạt ở hình dạng theo range và thời gian (vệt chuyển động dịch ngắn trong khoảng 1 s rồi tắt), không chỉ ở tổng năng lượng; không đại lượng tổng hợp nào tách sạch ở mọi luồng. Gợi ý cho mô hình: giữ chiều range (ví dụ CNN 2-D trên thời gian × range), nhìn ngữ cảnh ít nhất 5 s mỗi bên.
+**Kết luận:** cú ngã khác sinh hoạt ở hình dạng theo range và thời gian (vệt chuyển động dịch ngắn trong khoảng 1 s rồi tắt), không chỉ ở tổng năng lượng; không đại lượng tổng hợp nào tách sạch ở mọi luồng. Gợi ý cho mô hình, kèm cảnh báo của bước 04: vị trí tuyệt đối là đường tắt mạnh, nên nếu dùng thông tin theo range cần tách hình dạng chuyển động khỏi vị trí (đặc trưng ít phụ thuộc vị trí, dịch range khi huấn luyện, so với biến thể có vị trí); heatmap chưa đủ để kết luận mô hình giữ range tổng quát tốt hơn. Nhìn ngữ cảnh ít nhất 5 s mỗi bên.
 
 ---
 
@@ -65,7 +67,7 @@ Báo nhầm ở bước này đếm theo chồng lấn (để tìm nguồn), nê
 
 - `src/uwb_falltrack/analysis_joins.py`: tạo báo động, gắn nhãn báo động theo nhóm, ngưỡng bỏ ra một luồng, bảng biên, `describe_event`.
 - `tests/test_analysis_joins.py`: 12 kiểm thử cho các hàm trên.
-- Báo cáo tiếng Việt chia hai phần Bước 02 / Bước 03: `report/joins_visual_vi.md`, `.tex`, phụ lục `.tex`, hình trong `report/figures/joins_visual_vi/`, PDF `output/pdf/joins_visual_vi.pdf`. Tạo bằng `report/make_joins_visual_report.py` từ các bảng mà ô cuối của hai notebook ghi ra, cùng bố cục với báo cáo bước 01.
+- Báo cáo tiếng Việt chia hai phần Bước 02 / Bước 03: `report/joins_visual_vi.md`, `.tex`, phụ lục `.tex`, hình trong `report/figures/joins_visual_vi/`, (bản đọc riêng: `python report/make_joins_visual_report.py --pdf`). Tạo bằng `report/make_joins_visual_report.py` từ các bảng mà ô cuối của hai notebook ghi ra, cùng bố cục với báo cáo bước 01.
 
 Các bản ghi sinh hoạt được tái sử dụng giữa nhiều luồng, nên đây là kiểm chứng nội bộ theo luồng, chưa phải đánh giá độc lập theo bản ghi hoặc người mới.
 
@@ -105,8 +107,3 @@ python -m pytest tests/test_analysis_joins.py -q
 **Chung**
 - [ ] Số liệu trong báo cáo và biểu đồ khớp output notebook (báo cáo đọc trực tiếp từ bảng notebook ghi ra).
 - [ ] Kết luận phân biệt rõ kết quả theo frame, theo báo động và giới hạn do tái sử dụng nguồn dữ liệu.
-
-## Ghi chú khi merge
-
-- PR này không sửa `report/report_vi.tex`, `README.md` hay `docs/confusion_analysis_plan.md` để tránh xung đột với PR bước 01 (#4). Sau khi #4 được merge, chỉ cần thêm `\input{joins_visual_vi.tex}` sau `\input{fall_likeness_vi.tex}` và `\input{joins_visual_appendix_vi.tex}` sau `\input{fall_likeness_appendix_vi.tex}` trong `report_vi.tex`.
-- `report/joins_visual_render.py` cùng bố cục với `fall_likeness_render.py` của bước 01; có thể gộp hai file sau khi cả hai PR vào `develop`.

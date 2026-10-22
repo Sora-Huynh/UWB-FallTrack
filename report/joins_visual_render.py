@@ -47,7 +47,7 @@ def tex_escape(value):
         "×": r"\(\times\)", "→": r"\(\rightarrow\)", "Σ": r"\(\sum\)",
         "–": "--", "—": "---", "±": r"\(\pm\)", "₀": r"\({}_0\)",
         "⁻": "-", "⁶": "6", "“": r"\emph{", "”": "}",
-        "≈": r"\(\approx\)", "‖": r"\(\|\)", "√": r"\(\surd\)", "…": r"\ldots{}", "·": r"\(\cdot\)", "↔": r"\(\leftrightarrow\)", "α": r"\(\alpha\)",
+        "≈": r"\(\approx\)", "\u202f": r"\,", "‖": r"\(\|\)", "√": r"\(\surd\)", "…": r"\ldots{}", "·": r"\(\cdot\)", "↔": r"\(\leftrightarrow\)", "α": r"\(\alpha\)",
     }
     return "".join(mapping.get(c, c) for c in text).replace("XHATSYMBOL", r"\(\hat{x}\)")
 
@@ -55,7 +55,7 @@ def tex_escape(value):
 def render_latex(sections, main_path, appendix_path):
     main = [r"% Phân tích nhầm lẫn, bước 02-03 (chỗ nối, so sánh trực quan); dùng trong report_vi.tex.",
             r"\section{" + TITLE + r"}\label{sec:joins-visual}",
-            r"Chi tiết các phép kiểm chứng nằm ở Phụ lục~\ref{app:joins-visual}.", ""]
+            r"Chi tiết các phân tích nằm ở Phụ lục~\ref{app:joins-visual}.", ""]
     appendix = [
         r"% Phụ lục bước 02-03; dùng sau appendix_vi.tex.",
         r"\providecommand{\testq}[2]{\par\medskip\noindent\textbf{Phân tích #1: #2}\par\nopagebreak}",
