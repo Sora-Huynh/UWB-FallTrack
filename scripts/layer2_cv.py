@@ -1,0 +1,228 @@
+"""Three-layer detector: LightGBM proposals -> CNN verification -> boundary regression.
+
+    python scripts/layer2_cv.py
+
+1. Layer 1: R4 out-of-fold probabilities on the 13 training streams, cut at a low threshold
+   (``PROPOSAL_HI``) so that most falls (including ``Chute04``) get a candidate interval.
+2. Cross-validation on train (leave one stream out): the layer-2 CNN and the layer-3 boundary
+   regressors are trained on the other 12 streams and applied to the held-out stream's candidates.
+   The keep threshold of layer 2 is chosen on the pooled out-of-fold scores (plateau of mean F1).
+3. Final: layers 2 and 3 trained on all 13 streams, applied once to the validation candidates of the
+   final R4 model.
+
+Layer-2 labels: 1 if the candidate overlaps an evaluated fall with tIoU >= ``POS_IOU``, 0 if it does
+not touch any fall; candidates touching a flagged fall (+-2 s) or overlapping a fall only a little
+are left out. Every evaluated fall also gives ``N_JITTER`` positives with edges moved by up to 1 s.
+Negatives besides the candidates (layer 1 alone gives only ~50): candidates of layer 1 at the very low
+threshold ``EXTRA_HI``, ``N_MOTION`` intervals per stream centred on strong motion (top 10 % of the
+0.5 s difference energy: activities, joins) and ``N_RANDOM`` random intervals, all at least
+``NEG_MARGIN_S`` from any fall (evaluated or flagged). Interval lengths are drawn from 1-3 s.
+
+Results: ``experiments/layer2/``.
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+
+from abc2027.evaluate import temporal_iou
+from uwb_falltrack.boundary_model import BoundaryModel, Signals, training_samples
+from uwb_falltrack.io import RATE_HZ, list_streams, load_events
+from uwb_falltrack.layer2_cnn import Normaliser, Sample, StreamInput, predict, stream_curves, train_cnn
+from uwb_falltrack.postprocess import choose_plateau, events_from_probs, ground_truth, score, summary
+
+ROOT = Path(__file__).resolve().parents[1]
+CV = ROOT / "experiments" / "cv" / "R4"
+FEAT = ROOT / "experiments" / "gbm_features_v2"
+PROC = ROOT / "data" / "processed"
+OUT = ROOT / "experiments" / "layer2"
+NAMES = json.loads((FEAT / "names.json").read_text())
+COLS = [NAMES.index("diff_energy_area0.5s"), NAMES.index("ema_energy_area0.5s")]
+
+PROPOSAL_HI = 0.2
+POS_IOU = 0.1
+N_JITTER = 5
+EXTRA_HI = 0.03
+N_MOTION = 100
+N_RANDOM = 40
+NEG_MARGIN_S = 3.0
+SEEDS = (0, 1, 2)
+EPOCHS = 20
+FLAG_MARGIN_S = 2.0
+KEEP_GRID = np.round(np.arange(0.05, 0.96, 0.05), 2)
+
+torch.set_num_threads(8)
+
+
+def curves(stream_id: str) -> np.ndarray:
+    path = OUT / "curves" / f"{stream_id}.npy"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw = np.load(PROC / f"{stream_id}.npy", mmap_mode="r")
+        x = np.load(FEAT / f"{stream_id}.npy", mmap_mode="r")
+        np.save(path, stream_curves(raw, dict(np.load(PROC / "norm_stats.npz")), x[:, COLS[0]], x[:, COLS[1]]))
+    return np.load(path)
+
+
+def signals(stream_id: str, prob: np.ndarray) -> Signals:
+    x = np.load(FEAT / f"{stream_id}.npy", mmap_mode="r")
+    return Signals.build(prob, x[:, COLS[0]], x[:, COLS[1]])
+
+
+def falls_of(split: str) -> tuple[dict, dict]:
+    ev, fl = {}, {}
+    for e in load_events(split):
+        (fl if e.flagged else ev).setdefault(e.stream_id, []).append((e.t_start, e.t_end, e.fall_type))
+    return ev, fl
+
+
+def label(c: dict, falls: list, flagged: list) -> int | None:
+    a, b = c["t_start"], c["t_end"]
+    if any(a < t1 + FLAG_MARGIN_S and b > t0 - FLAG_MARGIN_S for t0, t1, _ in flagged):
+        return None
+    best = max([temporal_iou(a, b, t0, t1) for t0, t1, _ in falls] or [0.0])
+    if best >= POS_IOU:
+        return 1
+    return 0 if best == 0 else None
+
+
+def layer2_samples(k: int, cands: list, extra: list, energy: np.ndarray, falls: list, flagged: list, rng) -> list[Sample]:
+    out = [Sample(k, c["t_start"], c["t_end"], y) for c in cands if (y := label(c, falls, flagged)) is not None]
+    for t0, t1, _ in falls:
+        for _ in range(N_JITTER):
+            out.append(Sample(k, t0 + rng.uniform(-1, 1), t1 + rng.uniform(-1, 1), 1))
+    out += [Sample(k, c["t_start"], c["t_end"], 0) for c in extra if label(c, falls, flagged) == 0]
+    t = np.arange(len(energy)) / RATE_HZ
+    free = np.ones(len(energy), bool)
+    for t0, t1, _ in falls + flagged:
+        free &= (t < t0 - NEG_MARGIN_S) | (t > t1 + NEG_MARGIN_S)
+    free[: 5 * RATE_HZ] = free[-5 * RATE_HZ:] = False
+    strong = free & (energy >= np.quantile(energy, 0.9))
+    for pool, n in ((np.flatnonzero(strong), N_MOTION), (np.flatnonzero(free), N_RANDOM)):
+        for c in rng.choice(pool, size=min(n, len(pool)), replace=False) / RATE_HZ:
+            half = rng.uniform(0.5, 1.5)
+            out.append(Sample(k, c - half, c + half, 0))
+    return out
+
+
+def fit_ensemble(inputs, samples):
+    return [train_cnn(inputs, samples, epochs=EPOCHS, seed=s) for s in SEEDS]
+
+
+def score_with(models, inp, cands) -> np.ndarray:
+    return np.mean([predict(m, inp, cands) for m in models], axis=0) if cands else np.empty(0)
+
+
+def keep(cands: list, p: np.ndarray, tau: float) -> list:
+    return [{**c, "score": float(q)} for c, q in zip(cands, p) if q >= tau]
+
+
+def recall_by_type(events: dict, falls: dict, theta: float = 0.3) -> dict:
+    hit, tot = {}, {}
+    for sid, fs in falls.items():
+        for t0, t1, ft in fs:
+            tot[ft] = tot.get(ft, 0) + 1
+            ok = any(temporal_iou(e["t_start"], e["t_end"], t0, t1) >= theta for e in events.get(sid, []))
+            hit[ft] = hit.get(ft, 0) + int(ok)
+    return {ft: f"{hit[ft]}/{tot[ft]}" for ft in sorted(tot)}
+
+
+def report(events, ground, durations, falls) -> dict:
+    return {**summary(score(events, ground, durations)), "recall_by_type@0.3": recall_by_type(events, falls)}
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    t_start = time.time()
+    hi_r4 = json.loads((CV / "summary.json").read_text())["threshold"]
+    oof = dict(np.load(CV / "oof_probs.npz"))
+    ids = list_streams("train")
+    raw_inputs = [StreamInput(curves(s), oof[s].astype(np.float32)) for s in ids]
+    norm = Normaliser.fit(raw_inputs)
+    inputs = [norm.apply(i) for i in raw_inputs]
+    sig = {s: signals(s, oof[s]) for s in ids}
+    dur = {s: sig[s].n / RATE_HZ for s in ids}
+    falls, flagged = falls_of("train")
+    cands = {s: events_from_probs(oof[s], PROPOSAL_HI, 0.5) for s in ids}
+    rng = np.random.default_rng(2027)
+    extra = {s: events_from_probs(oof[s], EXTRA_HI, 0.5) for s in ids}
+    energy = {s: np.asarray(np.load(FEAT / f"{s}.npy", mmap_mode="r")[:, COLS[0]]) for s in ids}
+    l2 = {s: layer2_samples(k, cands[s], extra[s], energy[s], falls.get(s, []), flagged.get(s, []), rng)
+          for k, s in enumerate(ids)}
+    l3 = {s: training_samples(sig[s], cands[s], [(a, b) for a, b, _ in falls.get(s, [])], rng=rng) for s in ids}
+    n_pos = sum(x.label for v in l2.values() for x in v)
+    print(f"candidates {sum(map(len, cands.values()))}; layer-2 samples {sum(map(len, l2.values()))} ({n_pos} positive)",
+          flush=True)
+
+    # cross-validation on train
+    p_oof, b_oof = {}, {}
+    for held in ids:
+        tr = [x for s in ids if s != held for x in l2[s]]
+        models = fit_ensemble(inputs, tr)
+        p_oof[held] = score_with(models, inputs[ids.index(held)], cands[held])
+        X, ys, ye = (np.concatenate([l3[s][j] for s in ids if s != held]) for j in range(3))
+        refined = BoundaryModel.fit(X, ys, ye).refine(sig[held], cands[held])
+        b_oof[held] = refined
+        print(f"  {held}: {len(cands[held])} candidates, {time.time() - t_start:.0f} s", flush=True)
+
+    ground = ground_truth("train")
+    rows = []
+    for tau in KEEP_GRID:
+        ev = {s: keep(b_oof[s], p_oof[s], tau) for s in ids}
+        rows.append({"threshold": float(tau), **summary(score(ev, ground, dur))})
+    sweep = pd.DataFrame(rows)
+    sweep.to_csv(OUT / "train_keep_sweep.csv", index=False)
+    tau = float(choose_plateau(sweep))
+    base = {s: events_from_probs(oof[s], hi_r4, 0.5) for s in ids}
+    cv = {
+        "R4 (threshold %.2f)" % hi_r4: report(base, ground, dur, falls),
+        "R4 + layer 3": report({s: BoundaryModel.fit(*(np.concatenate([l3[t][j] for t in ids if t != s]) for j in range(3)))
+                                .refine(sig[s], base[s]) for s in ids}, ground, dur, falls),
+        "layer 1 (0.2) + layer 2": report({s: keep(cands[s], p_oof[s], tau) for s in ids}, ground, dur, falls),
+        "layer 1 + 2 + 3": report({s: keep(b_oof[s], p_oof[s], tau) for s in ids}, ground, dur, falls),
+    }
+    np.savez(OUT / "train_oof_layer2.npz", **{s: p_oof[s] for s in ids})
+
+    # final: train on all 13, score validation once
+    models = fit_ensemble(inputs, [x for s in ids for x in l2[s]])
+    torch.save([m.state_dict() for m in models], OUT / "cnn_models.pt")
+    X, ys, ye = (np.concatenate([l3[s][j] for s in ids]) for j in range(3))
+    bm = BoundaryModel.fit(X, ys, ye)
+    vprob = dict(np.load(CV / "final" / "val_probs.npz"))
+    vids = list(vprob)
+    vin = {s: norm.apply(StreamInput(curves(s), vprob[s].astype(np.float32))) for s in vids}
+    vsig = {s: signals(s, vprob[s]) for s in vids}
+    vdur = {s: vsig[s].n / RATE_HZ for s in vids}
+    vfalls, _ = falls_of("val")
+    vc = {s: events_from_probs(vprob[s], PROPOSAL_HI, 0.5) for s in vids}
+    vp = {s: score_with(models, vin[s], vc[s]) for s in vids}
+    vb = {s: bm.refine(vsig[s], vc[s]) for s in vids}
+    vbase = {s: events_from_probs(vprob[s], hi_r4, 0.5) for s in vids}
+    vground = ground_truth("val")
+    val = {
+        "R4 (threshold %.2f)" % hi_r4: report(vbase, vground, vdur, vfalls),
+        "R4 + layer 3": report({s: bm.refine(vsig[s], vbase[s]) for s in vids}, vground, vdur, vfalls),
+        "layer 1 (0.2) + layer 2": report({s: keep(vc[s], vp[s], tau) for s in vids}, vground, vdur, vfalls),
+        "layer 1 + 2 + 3": report({s: keep(vb[s], vp[s], tau) for s in vids}, vground, vdur, vfalls),
+    }
+    rows = [{"stream_id": s, "t_start": c["t_start"], "t_end": c["t_end"], "t_start_l3": b["t_start"],
+             "t_end_l3": b["t_end"], "p_layer2": float(q)} for s in vids for c, b, q in zip(vc[s], vb[s], vp[s])]
+    pd.DataFrame(rows).to_csv(OUT / "val_candidates.csv", index=False)
+    json.dump({"proposal_threshold": PROPOSAL_HI, "keep_threshold": tau, "seeds": list(SEEDS), "epochs": EPOCHS,
+               "train_cv": cv, "val_once": val}, open(OUT / "results.json", "w", encoding="utf-8"), indent=2)
+    print(f"keep threshold {tau:.2f}  ({time.time() - t_start:.0f} s)")
+    for name, block in (("TRAIN CV (186 falls)", cv), ("VAL once (67 falls)", val)):
+        print(name)
+        for k, v in block.items():
+            print(f"  {k:24s} F1 {v['f1_mean']:.3f} | @0.1 {v['f1@0.1']:.3f} @0.3 {v['f1@0.3']:.3f} @0.5 {v['f1@0.5']:.3f} "
+                  f"| tp {v['tp']} fp {v['fp']} fn {v['fn']} | start {v['start_err_median']:.2f} end {v['end_err_median']:.2f}"
+                  f" | {v['recall_by_type@0.3']}")
+
+
+if __name__ == "__main__":
+    main()
