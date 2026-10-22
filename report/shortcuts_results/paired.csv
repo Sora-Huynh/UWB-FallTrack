@@ -1,0 +1,4 @@
+task,valid_pairs,mean_delta,sd_delta,min_delta,max_delta,streams_improved
+fall_vs_adl,13,0.018172,0.016923,-0.020845,0.052131,12
+fall_vs_clean_background,13,0.014567,0.015701,-0.005064,0.055182,10
+pre_fall_vs_adl,13,0.073912,0.032608,0.017217,0.129169,13
