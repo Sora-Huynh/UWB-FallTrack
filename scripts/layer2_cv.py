@@ -1,6 +1,9 @@
 """Three-layer detector: LightGBM proposals -> CNN verification -> boundary regression.
 
-    python scripts/layer2_cv.py
+    python scripts/layer2_cv.py [--reuse-layer2]
+
+``--reuse-layer2`` loads the layer-2 out-of-fold scores and final CNNs of a previous run (layer 2 is
+not retrained; useful when only layer 3 changes).
 
 1. Layer 1: R4 out-of-fold probabilities on the 13 training streams, cut at a low threshold
    (``PROPOSAL_HI``) so that most falls (including ``Chute04``) get a candidate interval.
@@ -18,11 +21,16 @@ threshold ``EXTRA_HI``, ``N_MOTION`` intervals per stream centred on strong moti
 0.5 s difference energy: activities, joins) and ``N_RANDOM`` random intervals, all at least
 ``NEG_MARGIN_S`` from any fall (evaluated or flagged). Interval lengths are drawn from 1-3 s.
 
+Layer 3 is applied to the candidates layer 2 keeps. These candidates are looser than R4's (edge
+error p97 about 2 s instead of 1.5 s), so layer 3 looks ``L3_WIN_S`` around each edge, moves an edge
+by at most ``L3_MAX_MOVE_S`` and is trained with jitter up to ``L3_JITTER_S``.
+
 Results: ``experiments/layer2/``.
 """
 from __future__ import annotations
 
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -33,7 +41,7 @@ import torch
 from abc2027.evaluate import temporal_iou
 from uwb_falltrack.boundary_model import BoundaryModel, Signals, training_samples
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events
-from uwb_falltrack.layer2_cnn import Normaliser, Sample, StreamInput, predict, stream_curves, train_cnn
+from uwb_falltrack.layer2_cnn import CNN, Normaliser, Sample, StreamInput, predict, stream_curves, train_cnn
 from uwb_falltrack.postprocess import choose_plateau, events_from_probs, ground_truth, score, summary
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +62,9 @@ NEG_MARGIN_S = 3.0
 SEEDS = (0, 1, 2)
 EPOCHS = 20
 FLAG_MARGIN_S = 2.0
+L3_WIN_S = 3.0
+L3_MAX_MOVE_S = 3.0
+L3_JITTER_S = 2.5
 KEEP_GRID = np.round(np.arange(0.05, 0.96, 0.05), 2)
 
 torch.set_num_threads(8)
@@ -118,6 +129,11 @@ def score_with(models, inp, cands) -> np.ndarray:
     return np.mean([predict(m, inp, cands) for m in models], axis=0) if cands else np.empty(0)
 
 
+def fit_l3(l3: dict, streams: list) -> BoundaryModel:
+    X, ys, ye = (np.concatenate([l3[s][j] for s in streams]) for j in range(3))
+    return BoundaryModel.fit(X, ys, ye, win_s=L3_WIN_S, max_move_s=L3_MAX_MOVE_S)
+
+
 def keep(cands: list, p: np.ndarray, tau: float) -> list:
     return [{**c, "score": float(q)} for c, q in zip(cands, p) if q >= tau]
 
@@ -154,26 +170,28 @@ def main() -> None:
     energy = {s: np.asarray(np.load(FEAT / f"{s}.npy", mmap_mode="r")[:, COLS[0]]) for s in ids}
     l2 = {s: layer2_samples(k, cands[s], extra[s], energy[s], falls.get(s, []), flagged.get(s, []), rng)
           for k, s in enumerate(ids)}
-    l3 = {s: training_samples(sig[s], cands[s], [(a, b) for a, b, _ in falls.get(s, [])], rng=rng) for s in ids}
+    l3 = {s: training_samples(sig[s], cands[s], [(a, b) for a, b, _ in falls.get(s, [])], rng=rng,
+                              jitter_s=L3_JITTER_S, win_s=L3_WIN_S) for s in ids}
+    reuse = "--reuse-layer2" in sys.argv
     n_pos = sum(x.label for v in l2.values() for x in v)
     print(f"candidates {sum(map(len, cands.values()))}; layer-2 samples {sum(map(len, l2.values()))} ({n_pos} positive)",
           flush=True)
 
     # cross-validation on train
-    p_oof, b_oof = {}, {}
+    p_oof = dict(np.load(OUT / "train_oof_layer2.npz")) if reuse else {}
+    l3_fold = {}
     for held in ids:
-        tr = [x for s in ids if s != held for x in l2[s]]
-        models = fit_ensemble(inputs, tr)
-        p_oof[held] = score_with(models, inputs[ids.index(held)], cands[held])
-        X, ys, ye = (np.concatenate([l3[s][j] for s in ids if s != held]) for j in range(3))
-        refined = BoundaryModel.fit(X, ys, ye).refine(sig[held], cands[held])
-        b_oof[held] = refined
+        if not reuse:
+            tr = [x for s in ids if s != held for x in l2[s]]
+            p_oof[held] = score_with(fit_ensemble(inputs, tr), inputs[ids.index(held)], cands[held])
+        l3_fold[held] = fit_l3(l3, [s for s in ids if s != held])
         print(f"  {held}: {len(cands[held])} candidates, {time.time() - t_start:.0f} s", flush=True)
+    assert all(len(p_oof[s]) == len(cands[s]) for s in ids)
 
     ground = ground_truth("train")
     rows = []
     for tau in KEEP_GRID:
-        ev = {s: keep(b_oof[s], p_oof[s], tau) for s in ids}
+        ev = {s: l3_fold[s].refine(sig[s], keep(cands[s], p_oof[s], tau)) for s in ids}
         rows.append({"threshold": float(tau), **summary(score(ev, ground, dur))})
     sweep = pd.DataFrame(rows)
     sweep.to_csv(OUT / "train_keep_sweep.csv", index=False)
@@ -181,18 +199,22 @@ def main() -> None:
     base = {s: events_from_probs(oof[s], hi_r4, 0.5) for s in ids}
     cv = {
         "R4 (threshold %.2f)" % hi_r4: report(base, ground, dur, falls),
-        "R4 + layer 3": report({s: BoundaryModel.fit(*(np.concatenate([l3[t][j] for t in ids if t != s]) for j in range(3)))
-                                .refine(sig[s], base[s]) for s in ids}, ground, dur, falls),
+        "R4 + layer 3": report({s: l3_fold[s].refine(sig[s], base[s]) for s in ids}, ground, dur, falls),
         "layer 1 (0.2) + layer 2": report({s: keep(cands[s], p_oof[s], tau) for s in ids}, ground, dur, falls),
-        "layer 1 + 2 + 3": report({s: keep(b_oof[s], p_oof[s], tau) for s in ids}, ground, dur, falls),
+        "layer 1 + 2 + 3": report({s: l3_fold[s].refine(sig[s], keep(cands[s], p_oof[s], tau)) for s in ids},
+                                  ground, dur, falls),
     }
     np.savez(OUT / "train_oof_layer2.npz", **{s: p_oof[s] for s in ids})
 
     # final: train on all 13, score validation once
-    models = fit_ensemble(inputs, [x for s in ids for x in l2[s]])
-    torch.save([m.state_dict() for m in models], OUT / "cnn_models.pt")
-    X, ys, ye = (np.concatenate([l3[s][j] for s in ids]) for j in range(3))
-    bm = BoundaryModel.fit(X, ys, ye)
+    if reuse:
+        models = []
+        for state in torch.load(OUT / "cnn_models.pt"):
+            m = CNN(); m.load_state_dict(state); models.append(m.eval())
+    else:
+        models = fit_ensemble(inputs, [x for s in ids for x in l2[s]])
+        torch.save([m.state_dict() for m in models], OUT / "cnn_models.pt")
+    bm = fit_l3(l3, ids)
     vprob = dict(np.load(CV / "final" / "val_probs.npz"))
     vids = list(vprob)
     vin = {s: norm.apply(StreamInput(curves(s), vprob[s].astype(np.float32))) for s in vids}
@@ -201,19 +223,23 @@ def main() -> None:
     vfalls, _ = falls_of("val")
     vc = {s: events_from_probs(vprob[s], PROPOSAL_HI, 0.5) for s in vids}
     vp = {s: score_with(models, vin[s], vc[s]) for s in vids}
-    vb = {s: bm.refine(vsig[s], vc[s]) for s in vids}
+    vk = {s: keep(vc[s], vp[s], tau) for s in vids}
+    vb = {s: bm.refine(vsig[s], vk[s]) for s in vids}
     vbase = {s: events_from_probs(vprob[s], hi_r4, 0.5) for s in vids}
     vground = ground_truth("val")
     val = {
         "R4 (threshold %.2f)" % hi_r4: report(vbase, vground, vdur, vfalls),
         "R4 + layer 3": report({s: bm.refine(vsig[s], vbase[s]) for s in vids}, vground, vdur, vfalls),
         "layer 1 (0.2) + layer 2": report({s: keep(vc[s], vp[s], tau) for s in vids}, vground, vdur, vfalls),
-        "layer 1 + 2 + 3": report({s: keep(vb[s], vp[s], tau) for s in vids}, vground, vdur, vfalls),
+        "layer 1 + 2 + 3": report(vb, vground, vdur, vfalls),
     }
-    rows = [{"stream_id": s, "t_start": c["t_start"], "t_end": c["t_end"], "t_start_l3": b["t_start"],
-             "t_end_l3": b["t_end"], "p_layer2": float(q)} for s in vids for c, b, q in zip(vc[s], vb[s], vp[s])]
+    rows = [{"stream_id": s, "t_start": c["t_start"], "t_end": c["t_end"], "p_layer2": float(q)}
+            for s in vids for c, q in zip(vc[s], vp[s])]
     pd.DataFrame(rows).to_csv(OUT / "val_candidates.csv", index=False)
+    rows = [{"stream_id": s, **e} for s in vids for e in vb[s]]
+    pd.DataFrame(rows).to_csv(OUT / "val_events.csv", index=False)
     json.dump({"proposal_threshold": PROPOSAL_HI, "keep_threshold": tau, "seeds": list(SEEDS), "epochs": EPOCHS,
+               "layer3": {"win_s": L3_WIN_S, "max_move_s": L3_MAX_MOVE_S, "jitter_s": L3_JITTER_S},
                "train_cv": cv, "val_once": val}, open(OUT / "results.json", "w", encoding="utf-8"), indent=2)
     print(f"keep threshold {tau:.2f}  ({time.time() - t_start:.0f} s)")
     for name, block in (("TRAIN CV (186 falls)", cv), ("VAL once (67 falls)", val)):

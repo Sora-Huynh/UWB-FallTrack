@@ -8,8 +8,9 @@ the signals look like around each edge:
 - the motion energy of the frame-difference and EMA channels (log10 energy over 0.5 s), taken
   relative to the highest energy inside the candidate,
 
-sampled every 0.1 s from ``-WIN_S`` to ``+WIN_S`` around the edge, plus the candidate length and
-the position of the probability and energy peaks.
+sampled every 0.1 s from ``-win_s`` to ``+win_s`` around the edge (default ``WIN_S``), plus the
+candidate length and the position of the probability and energy peaks. Looser candidates (layer 1 of
+the three-layer detector, cut at a low threshold) need a wider window and larger moves.
 
 Training samples: the stage-1 detections of the training streams *made by a model that did not see
 that stream* (out-of-fold), matched to a true fall, plus jittered copies of every true fall (random
@@ -27,7 +28,7 @@ from uwb_falltrack.io import RATE_HZ
 
 WIN_S = 2.0
 STEP_S = 0.1
-OFFSETS = np.round(np.arange(-WIN_S, WIN_S + 1e-9, STEP_S), 3)
+OFFSETS = np.round(np.arange(-WIN_S, WIN_S + 1e-9, STEP_S), 3)   # default window
 MAX_MOVE_S = 2.0
 PARAMS = dict(objective="huber", alpha=0.5, n_estimators=500, learning_rate=0.03, num_leaves=15,
               min_child_samples=40, subsample=0.8, subsample_freq=1, colsample_bytree=0.6,
@@ -51,12 +52,16 @@ class Signals:
         return len(self.prob)
 
 
-def _sample(x: np.ndarray, t_s: float) -> np.ndarray:
-    idx = np.clip(np.round((t_s + OFFSETS) * RATE_HZ).astype(int), 0, len(x) - 1)
+def offsets(win_s: float = WIN_S) -> np.ndarray:
+    return np.round(np.arange(-win_s, win_s + 1e-9, STEP_S), 3)
+
+
+def _sample(x: np.ndarray, t_s: float, win_s: float = WIN_S) -> np.ndarray:
+    idx = np.clip(np.round((t_s + offsets(win_s)) * RATE_HZ).astype(int), 0, len(x) - 1)
     return x[idx]
 
 
-def candidate_features(sig: Signals, start_s: float, end_s: float) -> np.ndarray:
+def candidate_features(sig: Signals, start_s: float, end_s: float, win_s: float = WIN_S) -> np.ndarray:
     """Feature vector of one candidate interval: [start-edge block, end-edge block, globals]."""
     a = int(np.clip(round(start_s * RATE_HZ), 0, sig.n - 1))
     b = int(np.clip(round(end_s * RATE_HZ), a + 1, sig.n))
@@ -65,24 +70,24 @@ def candidate_features(sig: Signals, start_s: float, end_s: float) -> np.ndarray
     p_peak = sig.prob[a:b].max()
     blocks = []
     for t in (start_s, end_s):
-        blocks += [_sample(sig.prob, t), _sample(sig.e_diff, t) - e_peak, _sample(sig.e_ema, t) - m_peak]
+        blocks += [_sample(sig.prob, t, win_s), _sample(sig.e_diff, t, win_s) - e_peak, _sample(sig.e_ema, t, win_s) - m_peak]
     length = (b - a) / RATE_HZ
     globals_ = np.array([length, p_peak, (a + np.argmax(sig.prob[a:b]) - a) / RATE_HZ / length,
                          (np.argmax(sig.e_diff[a:b])) / RATE_HZ / length, e_peak, m_peak])
     return np.concatenate(blocks + [globals_])
 
 
-def feature_names() -> list[str]:
+def feature_names(win_s: float = WIN_S) -> list[str]:
     names = []
     for edge in ("start", "end"):
         for sig in ("prob", "ediff", "eema"):
-            names += [f"{edge}_{sig}_{o:+.1f}s" for o in OFFSETS]
+            names += [f"{edge}_{sig}_{o:+.1f}s" for o in offsets(win_s)]
     return names + ["length_s", "prob_peak", "prob_peak_pos", "ediff_peak_pos", "ediff_peak", "eema_peak"]
 
 
 def training_samples(sig: Signals, detections: list[dict], falls: list[tuple[float, float]],
                      n_jitter: int = 20, jitter_s: float = 1.5, min_iou: float = 0.05,
-                     rng: np.random.Generator | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+                     rng: np.random.Generator | None = None, win_s: float = WIN_S) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Features, start targets and end targets for one stream.
 
     ``detections``: out-of-fold stage-1 events; each one overlapping a true fall (tIoU >= ``min_iou``)
@@ -95,15 +100,15 @@ def training_samples(sig: Signals, detections: list[dict], falls: list[tuple[flo
     for d in detections:
         best = max(falls, key=lambda f: temporal_iou(d["t_start"], d["t_end"], *f), default=None)
         if best is not None and temporal_iou(d["t_start"], d["t_end"], *best) >= min_iou:
-            X.append(candidate_features(sig, d["t_start"], d["t_end"])); ys.append(best[0] - d["t_start"]); ye.append(best[1] - d["t_end"])
+            X.append(candidate_features(sig, d["t_start"], d["t_end"], win_s)); ys.append(best[0] - d["t_start"]); ye.append(best[1] - d["t_end"])
     duration = sig.n / RATE_HZ
     for s, e in falls:
         for _ in range(n_jitter):
             cs = float(np.clip(s + rng.uniform(-jitter_s, jitter_s), 0, duration - 0.5))
             ce = float(np.clip(e + rng.uniform(-jitter_s, jitter_s), cs + 0.4, duration))
-            X.append(candidate_features(sig, cs, ce)); ys.append(s - cs); ye.append(e - ce)
+            X.append(candidate_features(sig, cs, ce, win_s)); ys.append(s - cs); ye.append(e - ce)
     if not X:
-        return np.empty((0, len(feature_names()))), np.empty(0), np.empty(0)
+        return np.empty((0, len(feature_names(win_s)))), np.empty(0), np.empty(0)
     return np.array(X), np.array(ys), np.array(ye)
 
 
@@ -111,19 +116,22 @@ def training_samples(sig: Signals, detections: list[dict], falls: list[tuple[flo
 class BoundaryModel:
     start: lgb.LGBMRegressor
     end: lgb.LGBMRegressor
+    win_s: float = WIN_S
+    max_move_s: float = MAX_MOVE_S
 
     @classmethod
-    def fit(cls, X: np.ndarray, y_start: np.ndarray, y_end: np.ndarray, params: dict | None = None) -> "BoundaryModel":
+    def fit(cls, X: np.ndarray, y_start: np.ndarray, y_end: np.ndarray, params: dict | None = None,
+            win_s: float = WIN_S, max_move_s: float = MAX_MOVE_S) -> "BoundaryModel":
         p = params or PARAMS
-        return cls(lgb.LGBMRegressor(**p).fit(X, y_start), lgb.LGBMRegressor(**p).fit(X, y_end))
+        return cls(lgb.LGBMRegressor(**p).fit(X, y_start), lgb.LGBMRegressor(**p).fit(X, y_end), win_s, max_move_s)
 
     def refine(self, sig: Signals, events: list[dict], min_len_s: float = 0.4) -> list[dict]:
-        """Move the edges of ``events``; moves are clipped to ±``MAX_MOVE_S``; overlaps are merged."""
+        """Move the edges of ``events``; moves are clipped to ±``max_move_s``; overlaps are merged."""
         if not events:
             return []
-        X = np.array([candidate_features(sig, e["t_start"], e["t_end"]) for e in events])
-        ds = np.clip(self.start.predict(X), -MAX_MOVE_S, MAX_MOVE_S)
-        de = np.clip(self.end.predict(X), -MAX_MOVE_S, MAX_MOVE_S)
+        X = np.array([candidate_features(sig, e["t_start"], e["t_end"], self.win_s) for e in events])
+        ds = np.clip(self.start.predict(X), -self.max_move_s, self.max_move_s)
+        de = np.clip(self.end.predict(X), -self.max_move_s, self.max_move_s)
         duration = sig.n / RATE_HZ
         out = []
         for e, a, b in zip(events, ds, de):
