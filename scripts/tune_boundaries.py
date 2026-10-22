@@ -69,7 +69,7 @@ def main() -> None:
     for method, grid in GRIDS.items():
         scored = [(kw, evaluate(method, kw, oof, e_tr, hi, g_tr)) for kw in grid]
         best_kw, best = max(scored, key=lambda x: (x[1]["f1_mean"], x[1]["f1@0.5"]))
-        results[method] = {"params": {k: float(v) for k, v in best_kw.items()}, "train_oof": best,
+        results[method] = {"params": {k: int(v) if k == "smooth" else float(v) for k, v in best_kw.items()}, "train_oof": best,
                            "n_tried": len(grid)}
         print(f"{method:34s} {str(results[method]['params']):40s} OOF F1 {best['f1_mean']:.3f} "
               f"(@0.1 {best['f1@0.1']:.3f} @0.3 {best['f1@0.3']:.3f} @0.5 {best['f1@0.5']:.3f}) "
