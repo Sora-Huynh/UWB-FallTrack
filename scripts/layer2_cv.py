@@ -1,9 +1,11 @@
 """Three-layer detector: LightGBM proposals -> CNN verification -> boundary regression.
 
-    python scripts/layer2_cv.py [--reuse-layer2]
+    python scripts/layer2_cv.py [--reuse-layer2] [--chute04-boost K]
 
 ``--reuse-layer2`` loads the layer-2 out-of-fold scores and final CNNs of a previous run (layer 2 is
-not retrained; useful when only layer 3 changes).
+not retrained; useful when only layer 3 changes). ``--chute04-boost K`` gives every training
+``Chute04`` K times as many jittered positives and repeats its layer-1 candidates K times (Chute04 is
+the fall type layer 2 rejects most); results then go to ``experiments/layer2_c04x{K}/``.
 
 1. Layer 1: R4 out-of-fold probabilities on the 13 training streams, cut at a low threshold
    (``PROPOSAL_HI``) so that most falls (including ``Chute04``) get a candidate interval.
@@ -48,7 +50,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CV = ROOT / "experiments" / "cv" / "R4"
 FEAT = ROOT / "experiments" / "gbm_features_v2"
 PROC = ROOT / "data" / "processed"
-OUT = ROOT / "experiments" / "layer2"
+BASE_OUT = ROOT / "experiments" / "layer2"
+BOOST = int(sys.argv[sys.argv.index("--chute04-boost") + 1]) if "--chute04-boost" in sys.argv else 1
+OUT = BASE_OUT if BOOST == 1 else ROOT / "experiments" / f"layer2_c04x{BOOST}"
 NAMES = json.loads((FEAT / "names.json").read_text())
 COLS = [NAMES.index("diff_energy_area0.5s"), NAMES.index("ema_energy_area0.5s")]
 
@@ -71,7 +75,7 @@ torch.set_num_threads(8)
 
 
 def curves(stream_id: str) -> np.ndarray:
-    path = OUT / "curves" / f"{stream_id}.npy"
+    path = BASE_OUT / "curves" / f"{stream_id}.npy"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         raw = np.load(PROC / f"{stream_id}.npy", mmap_mode="r")
@@ -102,10 +106,20 @@ def label(c: dict, falls: list, flagged: list) -> int | None:
     return 0 if best == 0 else None
 
 
+def repeats(c: dict, falls: list) -> int:
+    """How many times a positive candidate is used: ``BOOST`` if its best-matching fall is a Chute04."""
+    best = max(falls, key=lambda f: temporal_iou(c["t_start"], c["t_end"], f[0], f[1]))
+    return BOOST if best[2] == "Chute04" else 1
+
+
 def layer2_samples(k: int, cands: list, extra: list, energy: np.ndarray, falls: list, flagged: list, rng) -> list[Sample]:
-    out = [Sample(k, c["t_start"], c["t_end"], y) for c in cands if (y := label(c, falls, flagged)) is not None]
-    for t0, t1, _ in falls:
-        for _ in range(N_JITTER):
+    out = []
+    for c in cands:
+        y = label(c, falls, flagged)
+        if y is not None:
+            out += [Sample(k, c["t_start"], c["t_end"], y)] * (repeats(c, falls) if y == 1 else 1)
+    for t0, t1, ft in falls:
+        for _ in range(N_JITTER * (BOOST if ft == "Chute04" else 1)):
             out.append(Sample(k, t0 + rng.uniform(-1, 1), t1 + rng.uniform(-1, 1), 1))
     out += [Sample(k, c["t_start"], c["t_end"], 0) for c in extra if label(c, falls, flagged) == 0]
     t = np.arange(len(energy)) / RATE_HZ
@@ -178,6 +192,8 @@ def main() -> None:
           flush=True)
 
     # cross-validation on train
+    if reuse and not (OUT / "train_oof_layer2.npz").exists():
+        raise SystemExit(f"--reuse-layer2: no previous layer-2 run in {OUT}")
     p_oof = dict(np.load(OUT / "train_oof_layer2.npz")) if reuse else {}
     l3_fold = {}
     for held in ids:
@@ -238,7 +254,7 @@ def main() -> None:
     pd.DataFrame(rows).to_csv(OUT / "val_candidates.csv", index=False)
     rows = [{"stream_id": s, **e} for s in vids for e in vb[s]]
     pd.DataFrame(rows).to_csv(OUT / "val_events.csv", index=False)
-    json.dump({"proposal_threshold": PROPOSAL_HI, "keep_threshold": tau, "seeds": list(SEEDS), "epochs": EPOCHS,
+    json.dump({"proposal_threshold": PROPOSAL_HI, "keep_threshold": tau, "seeds": list(SEEDS), "chute04_boost": BOOST, "epochs": EPOCHS,
                "layer3": {"win_s": L3_WIN_S, "max_move_s": L3_MAX_MOVE_S, "jitter_s": L3_JITTER_S},
                "train_cv": cv, "val_once": val}, open(OUT / "results.json", "w", encoding="utf-8"), indent=2)
     print(f"keep threshold {tau:.2f}  ({time.time() - t_start:.0f} s)")
