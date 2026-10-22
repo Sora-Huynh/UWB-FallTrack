@@ -40,13 +40,14 @@ GROUP_MEANINGS = {
 
 
 def number(value: float, places: int = 3) -> str:
+    """Use a decimal dot and spaces for thousands in all report formats."""
     if value is None or not np.isfinite(float(value)):
         return "-"
-    return f"{float(value):,.{places}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    return f"{float(value):,.{places}f}".replace(",", " ")
 
 
 def scientific(value: float) -> str:
-    return f"{float(value):.5e}".replace(".", ",")
+    return f"{float(value):.5e}"
 
 
 def label(name: str) -> str:
@@ -96,7 +97,8 @@ def _read_inputs(out_dir: Path) -> tuple[dict, pd.DataFrame, pd.DataFrame, pd.Da
         raise ValueError("Expected exactly 13 distinct training stream ids.")
     folds = pd.read_csv(out_dir / "fold_metrics.csv")
     metrics = pd.read_csv(out_dir / "group_metrics.csv")
-    alarms = pd.read_csv(out_dir / "alarm_events.csv")
+    # Preserve saved boundaries exactly when rounding an alarm midpoint to a frame.
+    alarms = pd.read_csv(out_dir / "alarm_events.csv", float_precision="round_trip")
     if set(folds["stream_id"]) != set(ids) or len(folds) != 13:
         raise ValueError("Fold metrics do not identify the same 13 training streams.")
     if len(alarms) and not set(alarms["stream_id"]).issubset(ids):
@@ -126,6 +128,7 @@ def make_figures(summary: dict, folds: pd.DataFrame, metrics: pd.DataFrame,
                  alarms: pd.DataFrame, arrays: dict, figure_dir: Path) -> tuple[dict, dict]:
     figure_dir.mkdir(parents=True, exist_ok=True)
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10,
+                         "axes.formatter.use_locale": False,
                          "axes.spines.top": False, "axes.spines.right": False})
     names = summary["group_names"]
     figures, ratio_stats = {}, {}
@@ -143,7 +146,7 @@ def make_figures(summary: dict, folds: pd.DataFrame, metrics: pd.DataFrame,
     nodes = [
         (.5, 1.5, "1. Từ phần tiền xử lý\nTín hiệu đã được xử lý;\nngã thường có điểm cao"),
         (1.5, 1.5, "2. Câu hỏi còn thiếu\nSinh hoạt cũng có điểm cao\nthì có bị báo ngã không?"),
-        (2.5, 1.5, "3. Đặt một phép thử\nGiữ nhiều frame ngã;\nthử mức cắt ở luồng khác"),
+        (2.5, 1.5, "3. Thiết kế phân tích\nGiữ nhiều frame ngã;\náp dụng mức cắt ở luồng khác"),
         (2.5, .5, "4. Từ frame đến sự kiện\nNhóm nào vượt mức cắt?\nGhép thành khoảng ra sao?"),
         (1.5, .5, "5. Kiểm tra kết quả\nSo thời gian với ngã thật:\nđúng, nhầm và bỏ sót"),
         (.5, .5, "6. Định hướng bước sau\nTìm đoạn dễ nhầm;\nxem vị trí và diễn biến"),
@@ -198,7 +201,7 @@ def make_figures(summary: dict, folds: pd.DataFrame, metrics: pd.DataFrame,
         ax.set(xlabel="Luồng train được giữ riêng để kiểm tra", title=title)
         ax.tick_params(axis="both", labelsize=8)
         ax.grid(axis="y", alpha=.2)
-    axes[0, 0].set_ylabel("Đơn vị: một phần triệu (0,000001)")
+    axes[0, 0].set_ylabel("Đơn vị: một phần triệu (0.000001)")
     axes[0, 1].yaxis.set_major_formatter(PercentFormatter(1))
     axes[0, 1].axhline(.9, color=GREY, ls="--", lw=1, label="Mục tiêu trên dữ liệu đặt ngưỡng")
     axes[0, 1].set_ylim(0, 1.05)
@@ -291,7 +294,7 @@ def make_figures(summary: dict, folds: pd.DataFrame, metrics: pd.DataFrame,
             for ground in events:
                 if ground["stream_id"] == sid and ground["t_start"] < stop / 50 and ground["t_end"] > first / 50:
                     ax.axvspan(ground["t_start"], ground["t_end"], color=GREY if ground["flagged"] else ORANGE, alpha=.25)
-            status_title = "Báo nhầm" if status == "fp" else "Báo đúng tại tIoU 0,3"
+            status_title = "Báo nhầm" if status == "fp" else "Báo đúng tại tIoU 0.3"
             ax.set(title=f"{status_title} - {sid} - đỉnh thuộc {label(str(event_row['peak_group']))}",
                    xlabel="Thời gian trong luồng (giây)", ylabel="Điểm / ngưỡng",
                    xlim=(first / 50, stop / 50), ylim=(0, None))

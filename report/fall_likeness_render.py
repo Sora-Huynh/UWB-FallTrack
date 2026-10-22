@@ -31,6 +31,10 @@ def render_markdown(sections, path):
 
 def tex_escape(value):
     text = str(value).replace("x̂", "XHATSYMBOL")
+    # Report numbers use spaces between groups of three digits. Insert TeX thin
+    # spaces before escaping so the generated backslash is not escaped again.
+    grouped_number = r"(?<![\w.])[+−-]?\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:\.\d+)?(?!\d)"
+    text = re.sub(grouped_number, lambda match: re.sub(r"[ \u00a0\u202f]", "THOUSANDSSEP", match.group()), text)
     mapping = {
         "\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$",
         "#": r"\#", "_": r"\_", "{": r"\{", "}": r"\}",
@@ -41,13 +45,15 @@ def tex_escape(value):
         "–": "--", "—": "---", "±": r"\(\pm\)", "₀": r"\({}_0\)",
         "⁻": "-", "⁶": "6", "“": r"\emph{", "”": "}",
     }
-    return "".join(mapping.get(c, c) for c in text).replace("XHATSYMBOL", r"\(\hat{x}\)")
+    return ("".join(mapping.get(c, c) for c in text)
+            .replace("XHATSYMBOL", r"\(\hat{x}\)")
+            .replace("THOUSANDSSEP", r"\,"))
 
 
 def render_latex(sections, main_path, appendix_path):
     main = [r"% Phần phân tích nhầm lẫn; dùng trong report_vi.tex.",
             r"\section{" + TITLE + r"}\label{sec:fall-likeness}",
-            r"Chi tiết các phép kiểm chứng nằm ở Phụ lục~\ref{app:fall-likeness}.", ""]
+            r"Chi tiết các phép phân tích nằm ở Phụ lục~\ref{app:fall-likeness}.", ""]
     appendix = [
         r"% Phụ lục phân tích nhầm lẫn; dùng sau appendix_vi.tex.",
         r"\providecommand{\testq}[2]{\par\medskip\noindent\textbf{Phân tích #1: #2}\par\nopagebreak}",
