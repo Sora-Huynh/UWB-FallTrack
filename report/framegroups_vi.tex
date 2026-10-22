@@ -1,0 +1,91 @@
+% Mục: gán nhóm cho từng frame (bước 00 của phân tích nhầm lẫn), tiếng Việt. Được chèn vào report_vi.tex.
+\section{Gán nhóm cho từng frame}\label{sec:frame-groups}
+
+Để biết những gì dễ bị nhầm với cú ngã, cần biết mỗi frame đang thuộc tình huống nào: một hoạt động sinh hoạt, một chỗ nối giữa hai bản ghi, hay một pha của cú ngã. Hàm \texttt{frame\_groups} (trong \texttt{src/uwb\_falltrack/analysis.py}) gán mỗi frame của một luồng vào đúng một trong \textbf{26 nhóm}, dựa trên \texttt{streams\_composition.csv} và \texttt{streams\_events.csv}. Hai file này chỉ dùng để \emph{phân tích}: chúng không bao giờ là đầu vào của mô hình, vì luồng test không có các file này. Theo quy tắc ở mục~\ref{sec:protocol}, bước này chỉ dùng \textbf{13 luồng train} (1\,112\,735 frame); hàm báo lỗi nếu được gọi với một luồng validation. Các mục phân tích nhầm lẫn sau đây đều dùng các nhóm này.
+
+\subsection{Các nhóm và cách gán}
+
+Bảng~\ref{tab:groups} liệt kê các nhóm theo thứ tự ưu tiên: một frame thuộc nhiều nhóm thì nhận nhóm đứng trước.
+
+\begin{table}[ht]
+  \centering\small
+  \caption{Các nhóm frame, theo thứ tự ưu tiên giảm dần.}
+  \label{tab:groups}
+  \begin{tabularx}{\linewidth}{L{6.2cm}Y}
+    \toprule
+    Nhóm & Ý nghĩa \\
+    \midrule
+    \texttt{fall} & trong một cú ngã được đánh giá \\
+    \texttt{fall\_flagged} & trong một cú ngã bị gắn cờ \\
+    \texttt{join\_adl\_adl}, \texttt{join\_adl\_fall}, \texttt{join\_fall\_adl}, \texttt{join\_fall\_fall}, \texttt{join\_other} & trong khoảng $\pm 1$~giây quanh tâm một chỗ nối, chia theo loại của hai đoạn hai bên (\texttt{join\_other}: có đoạn \texttt{Autre} hoặc \texttt{Empty}) \\
+    \texttt{pre\_fall} & trong đoạn té ngã, trước cú ngã \\
+    \texttt{post\_fall} & trong đoạn té ngã, sau cú ngã (người nằm trên sàn) \\
+    15 hoạt động sinh hoạt, \texttt{Autre}, \texttt{Empty} & nhãn của đoạn gốc \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Cách tính.}
+\begin{itemize}
+  \item Thời gian $t$ được đổi sang chỉ số frame bằng $\mathrm{round}(50\,t)$, giống hàm tạo nhãn huấn luyện.
+  \item Một đoạn té ngã dài hơn cú ngã nằm trong nó. Bỏ phần cú ngã ra, phần còn lại phía trước là \texttt{pre\_fall}, phía sau là \texttt{post\_fall}.
+  \item Tâm của một chỗ nối là trung điểm vùng chồng giữa hai đoạn liền nhau (thường 0.2~giây, do đoạn chuyển trộn).
+  \item Các nhóm được gán từ ưu tiên thấp đến cao, nhóm sau đè nhóm trước: nhãn hoạt động $\to$ \texttt{pre\_fall}/\texttt{post\_fall} $\to$ vùng chỗ nối $\to$ \texttt{fall\_flagged} $\to$ \texttt{fall}. Nhờ thứ tự này, frame trong một cú ngã luôn mang nhãn \texttt{fall} hoặc \texttt{fall\_flagged}, kể cả khi nằm gần chỗ nối.
+\end{itemize}
+
+Hình~\ref{fig:framegroups} minh hoạ hai phút đầu của \texttt{train\_02}. Đoạn đầu có một cú ngã được đánh giá (16.12--17.40~giây), có \texttt{pre\_fall} phía trước và \texttt{post\_fall} phía sau, và hai đầu đoạn té ngã nằm trong vùng chỗ nối. Ở khoảng $t \approx 91$~giây là một cú ngã bị gắn cờ. Quanh $t \approx 39.5$~giây, hai vùng chỗ nối gần như liền nhau vì đoạn \texttt{Faire\_pates} ở giữa chỉ còn 0.06~giây không bị vùng chỗ nối phủ.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{figures/vi/frame_groups_timeline.pdf}
+  \caption{Hai phút đầu của \texttt{train\_02}. (a) Nhóm của từng frame. (b) Năng lượng hiệu frame trên ba radar, làm mượt 0.5~giây; vạch chấm là tâm các chỗ nối.}
+  \label{fig:framegroups}
+\end{figure}
+
+\subsection{Kết quả chính}
+
+Chi tiết bốn phép phân tích nằm ở Phụ lục~\ref{app:frame-groups}.
+
+\paragraph{Phủ kín và khớp nhãn.} Mọi frame của 13 luồng đều có đúng một nhóm. Nhóm \texttt{fall} trùng \emph{từng frame} với nhãn huấn luyện (0 frame lệch), nên số liệu theo nhóm ở các mục sau khớp với cách chấm điểm.
+
+\paragraph{Phân bố.} Bảng~\ref{tab:groupshare} cho thời lượng của từng họ nhóm. \texttt{post\_fall} dài gấp hơn 6 lần \texttt{fall}: đây là những frame người đã nằm yên nhưng có nhãn ``không ngã'', và có thể là một nguồn báo động nhầm.
+
+\begin{table}[ht]
+  \centering\small
+  \caption{Thời lượng của các họ nhóm trên 13 luồng train.}
+  \label{tab:groupshare}
+  \begin{tabular}{lrr}
+    \toprule
+    Nhóm & Phút & Tỉ lệ \\
+    \midrule
+    \texttt{fall} & 6.0 & 1.6\% \\
+    \texttt{fall\_flagged} & 4.9 & 1.3\% \\
+    \texttt{pre\_fall} & 11.1 & 3.0\% \\
+    \texttt{post\_fall} & 38.5 & 10.4\% \\
+    vùng chỗ nối (5 loại) & 56.6 & 15.3\% \\
+    15 hoạt động sinh hoạt & 220.4 & 59.4\% \\
+    \texttt{Autre} & 22.2 & 6.0\% \\
+    \texttt{Empty} & 11.1 & 3.0\% \\
+    \midrule
+    Tổng & 370.9 & 100\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Chỗ nối.} 13 luồng train có 1\,745 chỗ nối: 1\,067 \texttt{join\_adl\_adl}, 290 \texttt{join\_adl\_fall}, 290 \texttt{join\_fall\_adl}, 64 \texttt{join\_fall\_fall} và 34 \texttt{join\_other}. Nhóm \texttt{join\_fall\_fall} được thêm khi làm bước này, vì có những đoạn té ngã nằm liền nhau. 1\,724 chỗ nối có độ chồng 0.2~giây; 19 chỗ không có chuyển trộn (17 chỗ loại sinh hoạt $\to$ ngã, 2 chỗ loại ngã $\to$ ngã) và 2 chỗ chỉ chồng 0.12--0.14~giây.
+
+\paragraph{Lề quanh cú ngã.}
+\begin{itemize}
+  \item Lề sau (từ lúc kết thúc ngã tới cuối đoạn) nằm trong khoảng 5.0--10~giây, khớp cấu hình của bộ sinh luồng (5--10~giây).
+  \item Lề trước ngắn hơn cấu hình (3--8~giây): trung vị khoảng 3.0~giây, và một phần tư số cú ngã có lề dưới 1.9~giây. Có lẽ do bản ghi gốc bắt đầu quá sát cú ngã.
+  \item 41 cú ngã có lề trước dưới 1~giây, trong đó 19 cú bắt đầu đúng tại một chỗ nối không có chuyển trộn. \textbf{Cả 41 cú đều có \texttt{needs\_review = true}}, nên đều bị gắn cờ.
+  \item Cả 186 cú ngã được đánh giá đều có lề trước ít nhất 1.00~giây (trung vị 3.16~giây).
+\end{itemize}
+
+\subsection{Hệ quả cho các bước sau}
+\begin{itemize}
+  \item \emph{Khi huấn luyện:} bỏ qua (mask) các frame \texttt{fall\_flagged}, không gán nhãn 0. Nếu gán nhãn 0, mô hình bị dạy rằng các cú ngã thật nhưng chất lượng kém là ``không ngã'', và có thể học rằng chỗ cắt thẳng đánh dấu lúc bắt đầu ngã.
+  \item \emph{Khi chấm điểm:} các cú ngã bị gắn cờ là vùng bỏ qua, nên những chỗ nối nói trên không ảnh hưởng tới điểm.
+  \item \emph{Cho phân tích chỗ nối:} với cú ngã được đánh giá, chỗ nối \texttt{join\_adl\_fall} thường chỉ cách lúc bắt đầu ngã 1--3~giây, nên có thể làm lệch biên bắt đầu của dự đoán.
+  \item \emph{Nhóm ít đoạn:} \texttt{Empty} (6 đoạn), \texttt{Autre} (12), và \texttt{Laver\_mains}, \texttt{Boire}, \texttt{Prendre\_\allowbreak{}medicaments}, \texttt{Marcher} (35--42 đoạn). Khi kiểm tra chéo theo luồng, mỗi lượt chỉ còn vài đoạn của các nhóm này, nên kết luận về chúng phải thận trọng.
+\end{itemize}

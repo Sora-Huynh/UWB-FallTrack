@@ -1,0 +1,40 @@
+% Phụ lục bước 00 (gán nhóm cho từng frame), tiếng Việt. Được chèn vào report_vi.tex sau appendix_vi.tex.
+\providecommand{\testq}[2]{\par\medskip\noindent\textbf{Phân tích #1: #2}\par\nopagebreak}
+\providecommand{\testpart}[2]{\par\noindent\hangindent=1.5em\hangafter=0\textit{#1.}~#2\par}
+
+\section{Chi tiết các phép phân tích của bước gán nhóm}\label{app:frame-groups}
+
+Mọi phép phân tích dưới đây dùng 13 luồng train, như ở notebook \texttt{00\_frame\_groups.ipynb} (thư mục \texttt{notebooks/confusion\_analysis}).
+
+\testq{0.1}{mọi frame có đúng một nhóm không?}
+\testpart{Cách làm}{Với mỗi luồng, so độ dài mảng nhóm với số frame $T$ đọc từ file HDF5, và kiểm tra không còn frame nào chưa được gán. \texttt{frame\_groups} tự báo lỗi nếu có frame không thuộc đoạn gốc nào.}
+\testpart{Kỳ vọng}{Độ dài bằng $T$ và không còn frame chưa gán, nghĩa là các đoạn trong file composition phủ kín toàn bộ luồng.}
+\testpart{Kết quả}{Không luồng nào lỗi; tổng số frame theo nhóm đúng bằng tổng số frame (1\,112\,735).}
+
+\testq{0.2}{nhóm \texttt{fall} có khớp với nhãn huấn luyện không?}
+\testpart{Cách làm}{So từng frame: frame thuộc nhóm \texttt{fall} khi và chỉ khi \texttt{frame\_labels} của các cú ngã được đánh giá bằng 1. Làm tương tự cho nhóm \texttt{fall\_flagged} với các cú ngã bị gắn cờ.}
+\testpart{Kỳ vọng}{Không lệch frame nào, vì cả hai dùng cùng quy tắc làm tròn $[\mathrm{round}(50\,t_{\text{start}}), \mathrm{round}(50\,t_{\text{end}}))$.}
+\testpart{Kết quả}{0 frame lệch ở cả hai nhóm.}
+
+\testq{0.3}{các chỗ nối có như mô tả của ban tổ chức không?}
+\testpart{Cách làm}{Với mỗi luồng, số chỗ nối phải bằng số đoạn trừ 1. Thống kê loại chỗ nối và độ chồng giữa hai đoạn liền nhau.}
+\testpart{Kỳ vọng}{Mọi chỗ nối có độ chồng 0.2~giây, đúng độ dài đoạn chuyển trộn~\cite{abc2027}.}
+\testpart{Kết quả}{Số chỗ nối khớp ở mọi luồng (tổng 1\,745). 1\,724 chỗ có độ chồng 0.2~giây, 19 chỗ có độ chồng 0~giây và 2 chỗ có độ chồng 0.12--0.14~giây. Cả 21 chỗ ngắn đều nằm ngay trước một đoạn té ngã: 18 chỗ loại sinh hoạt $\to$ ngã và 3 chỗ loại ngã $\to$ ngã (riêng 19 chỗ có độ chồng 0~giây: 17 và 2). Phân tích 0.4 xem chúng nằm ở đâu so với cú ngã.}
+
+\testq{0.4}{lề quanh cú ngã có như cấu hình không?}
+\testpart{Cách làm}{Với mỗi đoạn té ngã, tính lề trước (từ đầu đoạn tới lúc bắt đầu ngã) và lề sau (từ lúc kết thúc ngã tới cuối đoạn), rồi so với cấu hình của bộ sinh luồng (\texttt{configs/streams.yaml}: lề trước 3--8~giây, lề sau 5--10~giây).}
+\testpart{Kỳ vọng}{Lề nằm trong các khoảng đó. Nếu lề trước rất ngắn, chỗ nối nằm ngay đầu cú ngã và có thể ``báo trước'' cú ngã.}
+\testpart{Kết quả}{Các phân vị của lề trên 359 cú ngã train:}
+
+\begin{center}\small
+\begin{tabular}{lrrrrr}
+  \toprule
+  & nhỏ nhất & Q1 & trung vị & Q3 & lớn nhất \\
+  \midrule
+  Lề trước (giây) & 0 & 1.94 & 2.96 & 3.80 & 6.48 \\
+  Lề sau (giây) & 5.02 & 6.28 & 7.56 & 8.81 & 10.00 \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+Lề sau nằm trong cấu hình, còn lề trước ngắn hơn. 41 cú ngã có lề trước dưới 1~giây, trong đó 19 cú bắt đầu đúng tại một chỗ nối không có chuyển trộn (lề trước bằng 0). Cả 41 cú đều có \texttt{needs\_review = true}, nên đều bị gắn cờ. Cả 186 cú ngã được đánh giá có lề trước ít nhất 1.00~giây (trung vị 3.16~giây), nên vùng $\pm 1$~giây của chỗ nối chỉ vừa chạm tới lúc bắt đầu ngã.

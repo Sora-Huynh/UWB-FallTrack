@@ -1,0 +1,40 @@
+% Appendix for step 00 (frame groups), English. Included by report_en.tex after appendix_en.tex.
+\providecommand{\testq}[2]{\par\medskip\noindent\textbf{Analysis #1: #2}\par\nopagebreak}
+\providecommand{\testpart}[2]{\par\noindent\hangindent=1.5em\hangafter=0\textit{#1.}~#2\par}
+
+\section{Frame-group analyses in detail}\label{app:frame-groups}
+
+All analyses below use the 13 training streams, as in the notebook \texttt{00\_frame\_groups.ipynb} (folder \texttt{notebooks/confusion\_analysis}).
+
+\testq{0.1}{does every frame get exactly one group?}
+\testpart{How}{For every stream, compare the length of the group array with the number of frames $T$ read from the HDF5 file, and check that no frame is left unassigned. \texttt{frame\_groups} itself raises an error if a frame belongs to no source piece.}
+\testpart{Expected}{The length equals $T$ and no frame is unassigned, i.e.\ the pieces of the composition file cover the whole stream.}
+\testpart{Result}{No stream fails; the frames of all groups add up to the total number of frames (1\,112\,735).}
+
+\testq{0.2}{does the \texttt{fall} group match the training labels?}
+\testpart{How}{Compare frame by frame: a frame is in \texttt{fall} if and only if \texttt{frame\_labels} of the evaluated falls is 1. Do the same for \texttt{fall\_flagged} with the flagged falls.}
+\testpart{Expected}{No frame differs, since both use the same rounding $[\mathrm{round}(50\,t_{\text{start}}), \mathrm{round}(50\,t_{\text{end}}))$.}
+\testpart{Result}{0 frames differ for both groups.}
+
+\testq{0.3}{are the joins as described by the organisers?}
+\testpart{How}{For every stream, the number of joins must equal the number of pieces minus one. Count the joins by kind and by overlap between consecutive pieces.}
+\testpart{Expected}{Every join overlaps by 0.2~s, the length of the crossfade~\cite{abc2027}.}
+\testpart{Result}{The number of joins matches on every stream (1\,745 in total). 1\,724 joins overlap by 0.2~s, 19 by 0~s and 2 by 0.12--0.14~s. All 21 short joins lie just before a fall piece: 18 are activity $\to$ fall and 3 are fall $\to$ fall (for the 19 joins without overlap: 17 and 2). Analysis 0.4 locates them relative to the falls.}
+
+\testq{0.4}{are the margins around the falls as configured?}
+\testpart{How}{For every fall piece, compute the margin before the fall (from the start of the piece to the start of the fall) and after it (from the end of the fall to the end of the piece), and compare them with the configuration of the stream generator (\texttt{configs/streams.yaml}: 3--8~s before, 5--10~s after).}
+\testpart{Expected}{The margins lie in these ranges. A very short margin before the fall would put a join right at its start, where it could ``announce'' the fall.}
+\testpart{Result}{Quantiles of the margins over the 359 training falls:}
+
+\begin{center}\small
+\begin{tabular}{lrrrrr}
+  \toprule
+  & min & Q1 & median & Q3 & max \\
+  \midrule
+  Margin before (s) & 0 & 1.94 & 2.96 & 3.80 & 6.48 \\
+  Margin after (s) & 5.02 & 6.28 & 7.56 & 8.81 & 10.00 \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+The margin after the fall matches the configuration; the margin before is shorter. 41 falls have less than 1~s before them, 19 of which start exactly at a join without crossfade (margin 0). All 41 have \texttt{needs\_review = true} and are flagged. All 186 evaluated falls have at least 1.00~s before them (median 3.16~s), so the $\pm 1$~s zone of a join at most just reaches the start of the fall.
