@@ -14,4 +14,5 @@ jupyter-client==8.6.3
 # Project additions
 pandas==3.0.6
 pyyaml==6.0.3
+lightgbm==4.6.0
 # torch: install separately, matching your CUDA version (see README)
