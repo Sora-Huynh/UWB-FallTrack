@@ -59,6 +59,27 @@ def test_hard_windows_overlap_requested_group():
     for _, start, kind in sampler.sample(300):
         assert kind == "hard"
         assert (groups[start:start + L] == GROUP_INDEX["Marcher"]).any()
+        assert not s.labels[start:start + L].any()        # no evaluated or flagged fall frame
+
+
+def test_hard_windows_skip_groups_next_to_falls():
+    groups = np.full(1000, GROUP_INDEX["Lire_livre"], dtype=np.int16)
+    groups[340:420] = GROUP_INDEX["post_fall"]               # right after the fall at 300-340
+    s = make_stream(groups=groups, flagged=())
+    sampler = WindowSampler([s], length=L, pos_fraction=0.0, hard_fraction=1.0,
+                            hard_groups={"post_fall": 1.0}, seed=3)
+    starts = [start for _, start, _ in sampler.sample(300)]
+    assert min(starts) >= 340                                 # every window starts after the fall
+
+
+def test_hard_windows_fail_when_no_fall_free_window():
+    groups = np.full(1000, GROUP_INDEX["Lire_livre"], dtype=np.int16)
+    groups[340:345] = GROUP_INDEX["post_fall"]
+    labels_everywhere = make_stream(groups=groups, falls=((0, 1000),), flagged=())
+    sampler = WindowSampler([labels_everywhere], length=L, pos_fraction=0.0, hard_fraction=1.0,
+                            hard_groups={"post_fall": 1.0}, seed=4)
+    with pytest.raises(RuntimeError):
+        sampler.sample(1)
 
 
 def test_hard_windows_need_groups():

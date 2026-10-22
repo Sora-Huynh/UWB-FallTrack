@@ -79,7 +79,8 @@ class WindowSampler:
     """Draws ``(stream index, start frame)`` pairs for training.
 
     ``pos_fraction`` of the windows contain a whole evaluated fall at a uniformly random position;
-    ``hard_fraction`` start around a random frame of one of ``hard_groups`` (group names, weighted);
+    ``hard_fraction`` start around a random frame of one of ``hard_groups`` (group names, weighted)
+    and contain no fall frame at all, evaluated or flagged, so they are true negatives;
     the rest start uniformly at random over all frames.
     """
     streams: list[StreamData]
@@ -116,15 +117,19 @@ class WindowSampler:
         lo, hi = max(0, b - self.length), min(a, self.streams[i].n_frames - self.length)
         return i, int(self.rng.integers(lo, hi + 1))
 
-    def _hard(self) -> tuple[int, int]:
+    def _hard(self, max_tries: int = 1000) -> tuple[int, int]:
+        """A window around a frame of a hard group, containing no fall frame (evaluated or flagged)."""
         names = list(self.hard_frames)
         w = np.array([self.hard_groups[n] for n in names], dtype=np.float64)
-        per_stream = self.hard_frames[names[self.rng.choice(len(names), p=w / w.sum())]]
-        sizes = np.array([idx.size for _, idx in per_stream], dtype=np.float64)
-        i, idx = per_stream[self.rng.choice(len(per_stream), p=sizes / sizes.sum())]
-        frame = int(idx[self.rng.integers(idx.size)])
-        start = frame - int(self.rng.integers(self.length))
-        return i, int(np.clip(start, 0, self.streams[i].n_frames - self.length))
+        for _ in range(max_tries):
+            per_stream = self.hard_frames[names[self.rng.choice(len(names), p=w / w.sum())]]
+            sizes = np.array([idx.size for _, idx in per_stream], dtype=np.float64)
+            i, idx = per_stream[self.rng.choice(len(per_stream), p=sizes / sizes.sum())]
+            frame = int(idx[self.rng.integers(idx.size)])
+            start = int(np.clip(frame - int(self.rng.integers(self.length)), 0, self.streams[i].n_frames - self.length))
+            if not self.streams[i].labels[start:start + self.length].any():
+                return i, start
+        raise RuntimeError("could not find a fall-free window around the requested hard groups")
 
     def _random(self) -> tuple[int, int]:
         i = int(self.rng.choice(len(self.streams), p=self.stream_weights))
