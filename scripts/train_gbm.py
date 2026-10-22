@@ -1,6 +1,6 @@
 """Train the first LightGBM fall detector and score it on the validation streams.
 
-    python scripts/train_gbm.py [--out experiments/gbm_v1] [--force-features]
+    python scripts/train_gbm.py [--features v1|v2] [--params default|reg] [--out DIR] [--force-features]
 
 Data rule: the model is trained on the 13 training streams; the 5 validation streams are used to
 validate it (early stopping, threshold choice, scores). Features: ``uwb_falltrack.gbm_features``.
@@ -35,18 +35,24 @@ STEP = 5                                     # training and early-stopping sampl
 LO_RATIO = 0.5
 THRESHOLDS = np.round(np.arange(0.05, 0.96, 0.025), 3)
 ENERGY_THRESHOLD_TRAIN = 4.55563616e-06      # step 01: Q10 of evaluated train fall frames, all 13 streams
-PARAMS = dict(n_estimators=3000, learning_rate=0.05, num_leaves=31, min_child_samples=100,
-              subsample=0.8, subsample_freq=1, colsample_bytree=0.8, reg_lambda=1.0,
-              random_state=2027, n_jobs=-1, verbose=-1)
+PARAM_SETS = {
+    "default": dict(n_estimators=3000, learning_rate=0.05, num_leaves=31, min_child_samples=100,
+                    subsample=0.8, subsample_freq=1, colsample_bytree=0.8, reg_lambda=1.0,
+                    random_state=2027, n_jobs=-1, verbose=-1),
+    # stronger regularisation: the default model fits the training streams perfectly (frame AUC 1.0)
+    "reg": dict(n_estimators=3000, learning_rate=0.03, num_leaves=15, min_child_samples=400,
+                subsample=0.7, subsample_freq=1, colsample_bytree=0.5, reg_lambda=10.0, min_split_gain=0.01,
+                random_state=2027, n_jobs=-1, verbose=-1),
+}
 
 
-def features_for(sid: str, out: Path, stats: dict, force: bool) -> tuple[np.ndarray, list[str]]:
-    cache = out / "features" / f"{sid}.npy"
-    names_path = out / "features" / "names.json"
+def features_for(sid: str, cache_dir: Path, stats: dict, force: bool, version: str) -> tuple[np.ndarray, list[str]]:
+    cache = cache_dir / f"{sid}.npy"
+    names_path = cache_dir / "names.json"
     if cache.exists() and names_path.exists() and not force:
         return np.load(cache), json.loads(names_path.read_text())
     data = load_stream_data(sid)
-    X, names = stream_features(data.features, stats)
+    X, names = stream_features(data.features, stats, version)
     cache.parent.mkdir(parents=True, exist_ok=True)
     np.save(cache, X)
     names_path.write_text(json.dumps(names))
@@ -86,6 +92,20 @@ def false_alarms_by_group(probs, ground, hi) -> pd.DataFrame:
     return t.sort_values("fp", ascending=False)
 
 
+def recall_by_fall_type(probs, hi) -> dict:
+    """Share of evaluated validation falls matched at tIoU >= 0.3, by fall type."""
+    from abc2027.evaluate import temporal_iou
+    from uwb_falltrack.io import load_events
+    hits = {}
+    for e in load_events("val"):
+        if e.flagged:
+            continue
+        ev = events_from_probs(probs[e.stream_id], hi, LO_RATIO)
+        best = max([temporal_iou(x["t_start"], x["t_end"], e.t_start, e.t_end) for x in ev] or [0])
+        hits.setdefault(e.fall_type, []).append(best >= 0.3)
+    return {k: float(np.mean(v)) for k, v in sorted(hits.items())}
+
+
 def energy_reference(val_ids, ground) -> dict:
     """Step-01 energy score on validation, threshold fitted on the training streams only."""
     events, durations = {}, {}
@@ -100,10 +120,14 @@ def energy_reference(val_ids, ground) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", type=Path, default=ROOT / "experiments" / "gbm_v1")
+    ap.add_argument("--features", choices=["v1", "v2"], default="v1")
+    ap.add_argument("--params", choices=list(PARAM_SETS), default="default")
+    ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--force-features", action="store_true")
     args = ap.parse_args()
-    out = args.out
+    params = PARAM_SETS[args.params]
+    out = args.out or ROOT / "experiments" / f"gbm_{args.features}_{args.params}"
+    cache_dir = ROOT / "experiments" / f"gbm_features_{args.features}"
     out.mkdir(parents=True, exist_ok=True)
     stats = load_norm_stats()
     train_ids, val_ids = list_streams("train"), list_streams("val")
@@ -111,7 +135,7 @@ def main() -> None:
     t0 = time.perf_counter()
     Xtr, ytr, Xva_s, yva_s, Xva_full, labels_va = [], [], [], [], {}, {}
     for sid in train_ids + val_ids:
-        X, names = features_for(sid, out, stats, args.force_features)
+        X, names = features_for(sid, cache_dir, stats, args.force_features, args.features)
         labels = load_stream_data(sid).labels
         xs, ys = sampled(X, labels)
         if sid in train_ids:
@@ -122,7 +146,7 @@ def main() -> None:
     Xtr, ytr, Xva_s, yva_s = np.concatenate(Xtr), np.concatenate(ytr), np.concatenate(Xva_s), np.concatenate(yva_s)
     print(f"features ready in {time.perf_counter() - t0:.0f}s; train {Xtr.shape}, positives {ytr.sum()}")
 
-    model = lgb.LGBMClassifier(**PARAMS, scale_pos_weight=float((ytr == 0).sum() / ytr.sum()))
+    model = lgb.LGBMClassifier(**params, scale_pos_weight=float((ytr == 0).sum() / ytr.sum()))
     model.fit(Xtr, ytr, eval_set=[(Xva_s, yva_s)], eval_metric="average_precision",
               callbacks=[lgb.early_stopping(100, first_metric_only=True, verbose=False)])
     model.booster_.save_model(str(out / "model.txt"))
@@ -150,9 +174,10 @@ def main() -> None:
     imp = pd.DataFrame({"feature": names, "gain": model.booster_.feature_importance("gain")})
     imp.sort_values("gain", ascending=False).to_csv(out / "feature_importance.csv", index=False)
 
-    result = {"model": "lightgbm", "params": PARAMS, "best_iteration": best_iter, "lo_ratio": LO_RATIO,
+    result = {"model": "lightgbm", "features": args.features, "param_set": args.params, "params": params, "best_iteration": best_iter, "lo_ratio": LO_RATIO,
               "threshold": hi, "n_train_samples": int(len(ytr)), "n_train_positive": int(ytr.sum()),
               "n_features": len(names), **frame, "val": summary(report),
+              "val_recall_by_fall_type": recall_by_fall_type(probs, hi),
               "energy_reference_val": energy_reference(val_ids, ground),
               "note": "threshold and early stopping chosen on validation; validation scores are optimistic"}
     (out / "summary.json").write_text(json.dumps(result, indent=2))

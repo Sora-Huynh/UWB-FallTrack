@@ -88,5 +88,76 @@ def context_features(base: dict[str, np.ndarray]) -> tuple[np.ndarray, list[str]
     return np.stack(cols, axis=1).astype(np.float32), names
 
 
-def stream_features(features: np.ndarray, stats: dict[str, np.ndarray]) -> tuple[np.ndarray, list[str]]:
-    return context_features(base_signals(features, stats))
+# ----- version 2: extra features ------------------------------------------------------------------
+
+LOG_EPS = 1e-7
+AREA_S = (0.5, 1.0, 2.0, 4.0)
+LONG_S = (3.0, 8.0)            # long side windows cover [t-8 s, t-3 s] and [t+3 s, t+8 s]
+
+
+def extra_base_signals(features: np.ndarray, stats: dict[str, np.ndarray], log_eps: float = LOG_EPS,
+                       chunk: int = 8192) -> dict[str, np.ndarray]:
+    """Per frame, for the difference and EMA channels:
+
+    ``energy`` log10 of the linear energy (squared amplitude summed over bins and radars; the
+    cache holds log amplitudes), ``span`` width in bins between the nearest and farthest bin above
+    ``SPREAD_Z`` (a width, not a position), ``radar_std`` spread of the mean activity over the radars.
+    """
+    n = features.shape[1]
+    mean, std = stats["mean"][:, None, None], stats["std"][:, None, None]
+    out = {f"{k}_{b}": np.empty(n, dtype=np.float64) for k in KINDS for b in ("energy", "span", "radar_std")}
+    for a in range(0, n, chunk):
+        raw = np.asarray(features[:, a:a + chunk], dtype=np.float64)
+        power = np.maximum(np.exp(raw) - log_eps, 0.0) ** 2
+        x = (raw - mean) / std
+        above = x > SPREAD_Z
+        any_above = above.any(axis=2)
+        first = np.where(any_above, above.argmax(axis=2), 0)
+        last = np.where(any_above, above.shape[2] - 1 - above[:, :, ::-1].argmax(axis=2), 0)
+        span = (last - first).astype(np.float64)
+        for k, ch in (("diff", slice(0, 3)), ("ema", slice(3, 6))):
+            out[f"{k}_energy"][a:a + chunk] = np.log10(power[ch].sum(axis=(0, 2)) + 1e-20)
+            out[f"{k}_span"][a:a + chunk] = span[ch].mean(axis=0)
+            out[f"{k}_radar_std"][a:a + chunk] = x[ch].mean(axis=2).std(axis=0)
+    return out
+
+
+def extra_context_features(extra: dict[str, np.ndarray]) -> tuple[np.ndarray, list[str]]:
+    cols, names = [], []
+    long_len = int(round((LONG_S[1] - LONG_S[0]) * RATE_HZ))
+    long_off = int(round((LONG_S[0] + LONG_S[1]) / 2 * RATE_HZ))
+    for k in KINDS:
+        e = extra[f"{k}_energy"]
+        lin = 10.0 ** e                                    # linear energy, same scale on every stream
+        for w in AREA_S:                                   # area under the energy curve over w seconds
+            size = int(w * RATE_HZ)
+            cols.append(np.log10(uniform_filter1d(lin, size, mode="nearest") * size + 1e-30)); names.append(f"{k}_energy_area{w:g}s")
+        now = uniform_filter1d(e, RATE_HZ, mode="nearest")
+        side = uniform_filter1d(e, long_len, mode="nearest")
+        cols += [now - _shift(side, long_off), now - _shift(side, -long_off)]
+        names += [f"{k}_energy_now_minus_after_long", f"{k}_energy_now_minus_before_long"]
+        sm = uniform_filter1d(e, RATE_HZ // 5, mode="nearest")
+        slope = np.gradient(sm) * RATE_HZ                  # decades per second
+        cols += [maximum_filter1d(slope, RATE_HZ, mode="nearest"), -maximum_filter1d(-slope, RATE_HZ, mode="nearest")]
+        names += [f"{k}_energy_rise1s", f"{k}_energy_fall1s"]
+        half = RATE_HZ // 2
+        cols.append(_shift(now, half) - _shift(now, -half)); names.append(f"{k}_energy_step1s")
+        cols.append(uniform_filter1d(np.abs(e - sm), RATE_HZ, mode="nearest")); names.append(f"{k}_energy_hf1s")
+        for b in ("span", "radar_std"):
+            s = extra[f"{k}_{b}"]
+            for w in (1.0, 4.0):
+                cols.append(uniform_filter1d(s, int(w * RATE_HZ), mode="nearest")); names.append(f"{k}_{b}_mean{w:g}s")
+        cols.append(maximum_filter1d(extra[f"{k}_span"], RATE_HZ, mode="nearest")); names.append(f"{k}_span_max1s")
+    return np.stack(cols, axis=1).astype(np.float32), names
+
+
+def stream_features(features: np.ndarray, stats: dict[str, np.ndarray], version: str = "v1") -> tuple[np.ndarray, list[str]]:
+    """``v1``: the 104 features above. ``v2``: v1 plus energy area, slope, long context, fast
+    fluctuation, motion width and radar disagreement."""
+    X, names = context_features(base_signals(features, stats))
+    if version == "v1":
+        return X, names
+    if version != "v2":
+        raise ValueError(f"unknown feature version {version!r}")
+    X2, names2 = extra_context_features(extra_base_signals(features, stats))
+    return np.concatenate([X, X2], axis=1), names + names2
