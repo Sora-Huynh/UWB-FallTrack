@@ -55,9 +55,9 @@ def main() -> None:
     eb = three_layer("layer2_R8_posture_edgeB/results.json")
     rows.append(row("B. lớp 1 + lớp biên", "R8 + lớp biên + biên B", eb["R8 + layer 3"], eb["R8 + layer 3"]["recall_by_type@0.3"]))
     for name, path in (("R4", "layer2/results_val_once.json"), ("R4, Chute04 ×3", "layer2_c04x3/results.json"),
-                       ("R8 + tư thế (chính)", "layer2_R8_posture/results_val_once.json"),
+                       ("R8 + tư thế (chính cũ)", "layer2_R8_posture/results_val_once.json"),
                        ("… + biên B", "layer2_R8_posture_edgeB/results.json"),
-                       ("… điểm = TB lớp 1 & 2", "layer2_R8_posture_scoremean/results.json"),
+                       ("… điểm = TB lớp 1 & 2 (CHÍNH)", "layer2_R8_posture_scoremean/results.json"),
                        ("… điểm = TB nhân", "layer2_R8_posture_scoregeo/results.json"),
                        ("… điểm = nhỏ hơn", "layer2_R8_posture_scoremin/results.json"),
                        ("… mẫu 50/30/20 (A)", "layer2_R8_posture_mix503020/results.json"),
