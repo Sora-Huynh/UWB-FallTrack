@@ -3,6 +3,7 @@
     python scripts/cv_gbm.py run R1 R2 ...          # cross-validate configurations (see RUNS)
     python scripts/cv_gbm.py importance R4           # permutation importance with the settings of a run
     python scripts/cv_gbm.py final R7                # train on all 13 streams, score validation once
+    python scripts/cv_gbm.py run R4 --seed 1         # same run with another LightGBM seed -> cv/R4_s1
 
 Feature cache: ``experiments/gbm_features_v2`` (written by ``scripts/train_gbm.py --features v2``);
 runs listed in ``FEATURE_DIRS`` use another cache (R8: v3 = v2 + posture curves, ``scripts/build_posture.py``).
@@ -80,18 +81,23 @@ def run_spec(name: str):
 
 
 def cmd_run(names: list[str]) -> None:
+    seed = 0
+    if "--seed" in names:
+        seed = int(names[names.index("--seed") + 1])
+        names = names[:names.index("--seed")]
     ground, events = ground_truth("train"), load_events("train")
     for name in names:
         streams, feat_names = load_train(feat_dir(name))
         pkey, sampling, feat_file = run_spec(name)
+        params = PARAMS[pkey] if seed == 0 else dict(PARAMS[pkey], random_state=2027 + seed)
         cols = None
         if feat_file is not None:
             keep = json.loads(Path(feat_file).read_text())
             cols = [feat_names.index(f) for f in keep]
         t0 = time.perf_counter()
         print(f"== {name}: params={pkey} sampling={sampling} features={'all' if cols is None else len(cols)}", flush=True)
-        res = run_cv(streams, PARAMS[pkey], sampling, cols, ground, events, verbose=False)
-        out = OUT / name
+        res = run_cv(streams, params, sampling, cols, ground, events, verbose=False)
+        out = OUT / (name + (f"_s{seed}" if seed else ""))
         out.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(out / "oof_probs.npz", **res.oof)
         res.table.to_csv(out / "oof_threshold_sweep.csv", index=False)

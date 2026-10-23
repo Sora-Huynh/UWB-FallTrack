@@ -1,6 +1,10 @@
 """Three-layer detector: LightGBM proposals -> CNN verification -> boundary regression.
 
-    python scripts/layer2_cv.py [--layer1 RUN] [--posture] [--reuse-layer2] [--chute04-boost K]
+    python scripts/layer2_cv.py [--layer1 RUN] [--posture] [--reuse-layer2] [--chute04-boost K] [--seed N] [--train-only]
+
+``--seed N`` (N >= 1) repeats the run with other random seeds: layer-1 probabilities from
+``experiments/cv/RUN_sN`` (``cv_gbm.py run RUN --seed N``), other CNN and layer-3 seeds, results in
+``..._sN``. ``--train-only`` stops after the cross-validation on train (validation is not read).
 
 ``--layer1 RUN`` takes the layer-1 probabilities of another LightGBM run (default R4; R8 = R4 +
 posture features). ``--posture`` adds the 6 posture-change curves (``experiments/posture``) as CNN
@@ -45,7 +49,7 @@ import pandas as pd
 import torch
 
 from abc2027.evaluate import temporal_iou
-from uwb_falltrack.boundary_model import BoundaryModel, Signals, training_samples
+from uwb_falltrack.boundary_model import PARAMS as BOUNDARY_PARAMS, BoundaryModel, Signals, training_samples
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events
 from uwb_falltrack.layer2_cnn import CNN, Normaliser, Sample, StreamInput, predict, stream_curves, train_cnn
 from uwb_falltrack.postprocess import choose_plateau, events_from_probs, ground_truth, score, summary
@@ -53,13 +57,15 @@ from uwb_falltrack.postprocess import choose_plateau, events_from_probs, ground_
 ROOT = Path(__file__).resolve().parents[1]
 LAYER1 = sys.argv[sys.argv.index("--layer1") + 1] if "--layer1" in sys.argv else "R4"
 POSTURE = "--posture" in sys.argv
-CV = ROOT / "experiments" / "cv" / LAYER1
+SEED = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 0
+TRAIN_ONLY = "--train-only" in sys.argv
+CV = ROOT / "experiments" / "cv" / (LAYER1 + (f"_s{SEED}" if SEED else ""))
 FEAT = ROOT / "experiments" / "gbm_features_v2"
 PROC = ROOT / "data" / "processed"
 BASE_OUT = ROOT / "experiments" / "layer2"
 BOOST = int(sys.argv[sys.argv.index("--chute04-boost") + 1]) if "--chute04-boost" in sys.argv else 1
 OUT = ROOT / "experiments" / ("layer2" + (f"_{LAYER1}" if LAYER1 != "R4" else "") + ("_posture" if POSTURE else "")
-                              + (f"_c04x{BOOST}" if BOOST != 1 else ""))
+                              + (f"_c04x{BOOST}" if BOOST != 1 else "") + (f"_s{SEED}" if SEED else ""))
 NAMES = json.loads((FEAT / "names.json").read_text())
 COLS = [NAMES.index("diff_energy_area0.5s"), NAMES.index("ema_energy_area0.5s")]
 
@@ -70,7 +76,7 @@ EXTRA_HI = 0.03
 N_MOTION = 100
 N_RANDOM = 40
 NEG_MARGIN_S = 3.0
-SEEDS = (0, 1, 2)
+SEEDS = tuple(3 * SEED + k for k in range(3))
 EPOCHS = 20
 FLAG_MARGIN_S = 2.0
 L3_WIN_S = 3.0
@@ -155,7 +161,8 @@ def score_with(models, inp, cands) -> np.ndarray:
 
 def fit_l3(l3: dict, streams: list) -> BoundaryModel:
     X, ys, ye = (np.concatenate([l3[s][j] for s in streams]) for j in range(3))
-    return BoundaryModel.fit(X, ys, ye, win_s=L3_WIN_S, max_move_s=L3_MAX_MOVE_S)
+    params = None if SEED == 0 else dict(BOUNDARY_PARAMS, random_state=2027 + SEED)
+    return BoundaryModel.fit(X, ys, ye, params, win_s=L3_WIN_S, max_move_s=L3_MAX_MOVE_S)
 
 
 def keep(cands: list, p: np.ndarray, tau: float) -> list:
@@ -189,7 +196,7 @@ def main() -> None:
     dur = {s: sig[s].n / RATE_HZ for s in ids}
     falls, flagged = falls_of("train")
     cands = {s: events_from_probs(oof[s], PROPOSAL_HI, 0.5) for s in ids}
-    rng = np.random.default_rng(2027)
+    rng = np.random.default_rng(2027 + SEED)
     extra = {s: events_from_probs(oof[s], EXTRA_HI, 0.5) for s in ids}
     energy = {s: np.asarray(np.load(FEAT / f"{s}.npy", mmap_mode="r")[:, COLS[0]]) for s in ids}
     l2 = {s: layer2_samples(k, cands[s], extra[s], energy[s], falls.get(s, []), flagged.get(s, []), rng)
@@ -223,14 +230,22 @@ def main() -> None:
     sweep.to_csv(OUT / "train_keep_sweep.csv", index=False)
     tau = float(choose_plateau(sweep))
     base = {s: events_from_probs(oof[s], hi_r4, 0.5) for s in ids}
-    cv = {
-        "%s (threshold %.2f)" % (LAYER1, hi_r4): report(base, ground, dur, falls),
-        LAYER1 + " + layer 3": report({s: l3_fold[s].refine(sig[s], base[s]) for s in ids}, ground, dur, falls),
-        "layer 1 (0.2) + layer 2": report({s: keep(cands[s], p_oof[s], tau) for s in ids}, ground, dur, falls),
-        "layer 1 + 2 + 3": report({s: l3_fold[s].refine(sig[s], keep(cands[s], p_oof[s], tau)) for s in ids},
-                                  ground, dur, falls),
+    cv_events = {
+        "%s (threshold %.2f)" % (LAYER1, hi_r4): base,
+        LAYER1 + " + layer 3": {s: l3_fold[s].refine(sig[s], base[s]) for s in ids},
+        "layer 1 (0.2) + layer 2": {s: keep(cands[s], p_oof[s], tau) for s in ids},
+        "layer 1 + 2 + 3": {s: l3_fold[s].refine(sig[s], keep(cands[s], p_oof[s], tau)) for s in ids},
     }
+    cv = {k: report(ev, ground, dur, falls) for k, ev in cv_events.items()}
     np.savez(OUT / "train_oof_layer2.npz", **{s: p_oof[s] for s in ids})
+    json.dump(cv_events, open(OUT / "train_cv_events.json", "w"))
+    if TRAIN_ONLY:
+        json.dump({"keep_threshold": tau, "layer1": LAYER1, "posture": POSTURE, "seed": SEED, "train_cv": cv},
+                  open(OUT / "results.json", "w", encoding="utf-8"), indent=2)
+        for k, v in cv.items():
+            print(f"  {k:24s} F1 {v['f1_mean']:.3f} | @0.1 {v['f1@0.1']:.3f} @0.3 {v['f1@0.3']:.3f} @0.5 {v['f1@0.5']:.3f}"
+                  f" | tp {v['tp']} fp {v['fp']} fn {v['fn']} | {v['recall_by_type@0.3']}")
+        return
 
     # final: train on all 13, score validation once
     if reuse:
