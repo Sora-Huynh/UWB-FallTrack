@@ -18,6 +18,9 @@ for positives, H % for hard negatives (layer-1 candidates that do not touch a fa
 negatives (strong-motion and random intervals). ``--hard-runs`` adds as hard negatives the non-fall
 candidates (threshold ``EXTRA_HI``) of the other layer-1 cross-validation runs in ``HARD_RUNS``
 (all out-of-fold on train). Results go to ``..._mixPHE[_hardruns]``.
+``--val-only`` finishes a ``--train-only`` run of the same configuration: the layer-2 out-of-fold
+scores saved by it are reused (same keep threshold), the final CNNs are trained on all 13 streams and
+validation is scored.
 ``--edge-curves`` gives layer 3 the boundary curves of ``experiments/edge_curves`` (feature group B);
 results then go to ``..._edgeB`` (layer-2 scores are taken from the run without it, so combine with
 ``--reuse-layer2``).
@@ -75,6 +78,7 @@ LAYER1 = sys.argv[sys.argv.index("--layer1") + 1] if "--layer1" in sys.argv else
 POSTURE = "--posture" in sys.argv
 SEED = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 0
 TRAIN_ONLY = "--train-only" in sys.argv
+VAL_ONLY = "--val-only" in sys.argv
 EDGE_B = "--edge-curves" in sys.argv
 SCORE = sys.argv[sys.argv.index("--score") + 1] if "--score" in sys.argv else "l2"
 MIX = [float(v) for v in sys.argv[sys.argv.index("--mix") + 1].split(",")] if "--mix" in sys.argv else None
@@ -278,10 +282,14 @@ def main() -> None:
         raise SystemExit("--edge-curves / --score only change layers 3 / keeping: use them with --reuse-layer2")
     if reuse and not (L2_DIR / "train_oof_layer2.npz").exists():
         raise SystemExit(f"--reuse-layer2: no previous layer-2 run in {L2_DIR}")
+    if VAL_ONLY and not (OUT / "train_oof_layer2.npz").exists():
+        raise SystemExit(f"--val-only: run --train-only first ({OUT})")
     p_oof = dict(np.load(L2_DIR / "train_oof_layer2.npz")) if reuse else {}
+    if VAL_ONLY:
+        p_oof = dict(np.load(OUT / "train_oof_layer2.npz"))
     l3_fold = {}
     for held in ids:
-        if not reuse:
+        if not reuse and not VAL_ONLY:
             tr = [x for s in ids if s != held for x in l2[s]]
             p_oof[held] = score_with(fit_ensemble(inputs, tr), inputs[ids.index(held)], cands[held])
         l3_fold[held] = fit_l3(l3, [s for s in ids if s != held])
