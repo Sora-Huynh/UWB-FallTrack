@@ -1,8 +1,16 @@
 """Three-layer detector: LightGBM proposals -> CNN verification -> boundary regression.
 
-Chosen configuration (decided 2026-10-23 from 3 seeds of train cross-validation, see
-``scripts/compare_seeds.py``): ``--layer1 R8 --posture`` (three layers, posture curves in layers 1
-and 2). Backup: R8 + layer 3 without layer 2 (the "R8 + layer 3" row of the same run).
+Chosen configuration (changed 2026-10-23): three layers, R8 + posture curves, candidates kept by the
+MEAN of the layer-1 peak probability and the layer-2 probability:
+
+    python scripts/layer2_cv.py --layer1 R8 --posture                              # layer-2 CNNs
+    python scripts/layer2_cv.py --layer1 R8 --posture --reuse-layer2 --score mean  # chosen
+
+This choice CONSULTED VALIDATION. On train cross-validation (3 seeds) it is level with keeping by the
+layer-2 probability alone (0.921 vs 0.920); it was preferred because it was also the best of all
+configurations on validation (0.877 vs 0.849, ``scripts/val_table.py``). Its validation score is
+therefore optimistic and no longer an independent check. Earlier choice (train CV only): the same
+without ``--score mean``. Backup: R8 + layer 3 without layer 2 (the "R8 + layer 3" row).
 
     python scripts/layer2_cv.py [--layer1 RUN] [--posture] [--reuse-layer2] [--chute04-boost K] [--seed N] [--train-only]
 
