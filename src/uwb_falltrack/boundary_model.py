@@ -41,11 +41,14 @@ class Signals:
     prob: np.ndarray          # smoothed stage-1 probability
     e_diff: np.ndarray        # log10 motion energy, frame-difference channels
     e_ema: np.ndarray         # log10 motion energy, EMA channels
+    extra: np.ndarray | None = None   # optional (T, K) curves (e.g. edge_curves), sampled as they are
 
     @classmethod
-    def build(cls, prob: np.ndarray, e_diff: np.ndarray, e_ema: np.ndarray, smooth: int = 25) -> "Signals":
+    def build(cls, prob: np.ndarray, e_diff: np.ndarray, e_ema: np.ndarray, smooth: int = 25,
+              extra: np.ndarray | None = None) -> "Signals":
         p = uniform_filter1d(np.asarray(prob, dtype=np.float64), smooth, mode="nearest")
-        return cls(p, np.asarray(e_diff, dtype=np.float64), np.asarray(e_ema, dtype=np.float64))
+        return cls(p, np.asarray(e_diff, dtype=np.float64), np.asarray(e_ema, dtype=np.float64),
+                   None if extra is None else np.asarray(extra, dtype=np.float64))
 
     @property
     def n(self) -> int:
@@ -71,6 +74,8 @@ def candidate_features(sig: Signals, start_s: float, end_s: float, win_s: float 
     blocks = []
     for t in (start_s, end_s):
         blocks += [_sample(sig.prob, t, win_s), _sample(sig.e_diff, t, win_s) - e_peak, _sample(sig.e_ema, t, win_s) - m_peak]
+        if sig.extra is not None:
+            blocks += [_sample(sig.extra[:, k], t, win_s) for k in range(sig.extra.shape[1])]
     length = (b - a) / RATE_HZ
     globals_ = np.array([length, p_peak, (a + np.argmax(sig.prob[a:b]) - a) / RATE_HZ / length,
                          (np.argmax(sig.e_diff[a:b])) / RATE_HZ / length, e_peak, m_peak])

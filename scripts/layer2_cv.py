@@ -9,6 +9,9 @@ and 2). Backup: R8 + layer 3 without layer 2 (the "R8 + layer 3" row of the same
 ``--seed N`` (N >= 1) repeats the run with other random seeds: layer-1 probabilities from
 ``experiments/cv/RUN_sN`` (``cv_gbm.py run RUN --seed N``), other CNN and layer-3 seeds, results in
 ``..._sN``. ``--train-only`` stops after the cross-validation on train (validation is not read).
+``--edge-curves`` gives layer 3 the boundary curves of ``experiments/edge_curves`` (feature group B);
+results then go to ``..._edgeB`` (layer-2 scores are taken from the run without it, so combine with
+``--reuse-layer2``).
 
 ``--layer1 RUN`` takes the layer-1 probabilities of another LightGBM run (default R4; R8 = R4 +
 posture features). ``--posture`` adds the 6 posture-change curves (``experiments/posture``) as CNN
@@ -63,6 +66,7 @@ LAYER1 = sys.argv[sys.argv.index("--layer1") + 1] if "--layer1" in sys.argv else
 POSTURE = "--posture" in sys.argv
 SEED = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 0
 TRAIN_ONLY = "--train-only" in sys.argv
+EDGE_B = "--edge-curves" in sys.argv
 CV = ROOT / "experiments" / "cv" / (LAYER1 + (f"_s{SEED}" if SEED else ""))
 FEAT = ROOT / "experiments" / "gbm_features_v2"
 PROC = ROOT / "data" / "processed"
@@ -70,6 +74,9 @@ BASE_OUT = ROOT / "experiments" / "layer2"
 BOOST = int(sys.argv[sys.argv.index("--chute04-boost") + 1]) if "--chute04-boost" in sys.argv else 1
 OUT = ROOT / "experiments" / ("layer2" + (f"_{LAYER1}" if LAYER1 != "R4" else "") + ("_posture" if POSTURE else "")
                               + (f"_c04x{BOOST}" if BOOST != 1 else "") + (f"_s{SEED}" if SEED else ""))
+L2_DIR = OUT                       # where layer-2 scores and CNNs live
+if EDGE_B:
+    OUT = OUT.with_name(OUT.name + "_edgeB")
 NAMES = json.loads((FEAT / "names.json").read_text())
 COLS = [NAMES.index("diff_energy_area0.5s"), NAMES.index("ema_energy_area0.5s")]
 
@@ -106,7 +113,8 @@ def curves(stream_id: str) -> np.ndarray:
 
 def signals(stream_id: str, prob: np.ndarray) -> Signals:
     x = np.load(FEAT / f"{stream_id}.npy", mmap_mode="r")
-    return Signals.build(prob, x[:, COLS[0]], x[:, COLS[1]])
+    extra = np.load(ROOT / "experiments" / "edge_curves" / f"{stream_id}.npy") if EDGE_B else None
+    return Signals.build(prob, x[:, COLS[0]], x[:, COLS[1]], extra=extra)
 
 
 def falls_of(split: str) -> tuple[dict, dict]:
@@ -213,9 +221,11 @@ def main() -> None:
           flush=True)
 
     # cross-validation on train
-    if reuse and not (OUT / "train_oof_layer2.npz").exists():
-        raise SystemExit(f"--reuse-layer2: no previous layer-2 run in {OUT}")
-    p_oof = dict(np.load(OUT / "train_oof_layer2.npz")) if reuse else {}
+    if EDGE_B and not reuse:
+        raise SystemExit("--edge-curves only changes layer 3: use it with --reuse-layer2")
+    if reuse and not (L2_DIR / "train_oof_layer2.npz").exists():
+        raise SystemExit(f"--reuse-layer2: no previous layer-2 run in {L2_DIR}")
+    p_oof = dict(np.load(L2_DIR / "train_oof_layer2.npz")) if reuse else {}
     l3_fold = {}
     for held in ids:
         if not reuse:
@@ -254,7 +264,7 @@ def main() -> None:
     # final: train on all 13, score validation once
     if reuse:
         models = []
-        for state in torch.load(OUT / "cnn_models.pt"):
+        for state in torch.load(L2_DIR / "cnn_models.pt"):
             m = CNN(inputs[0].n_channels); m.load_state_dict(state); models.append(m.eval())
     else:
         models = fit_ensemble(inputs, [x for s in ids for x in l2[s]])
