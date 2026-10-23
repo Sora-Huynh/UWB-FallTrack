@@ -76,9 +76,9 @@ import pandas as pd
 import torch
 
 from abc2027.evaluate import temporal_iou
-from uwb_falltrack.boundary_model import PARAMS as BOUNDARY_PARAMS, BoundaryModel, Signals, training_samples
+from uwb_falltrack.models.boundary_model import PARAMS as BOUNDARY_PARAMS, BoundaryModel, Signals, training_samples
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events
-from uwb_falltrack.layer2_cnn import CNN, Normaliser, Sample, StreamInput, predict, stream_curves, train_cnn
+from uwb_falltrack.models.layer2_cnn import CNN, Normaliser, Sample, StreamInput, predict, stream_curves, train_cnn
 from uwb_falltrack.postprocess import choose_plateau, events_from_probs, ground_truth, score, summary
 
 ROOT = Path(__file__).resolve().parents[1]

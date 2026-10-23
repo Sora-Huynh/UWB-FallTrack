@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from uwb_falltrack import boundaries as B
+from uwb_falltrack.models import boundaries as B
 from uwb_falltrack.io import RATE_HZ
 from uwb_falltrack.postprocess import events_from_probs, ground_truth, score, summary
 

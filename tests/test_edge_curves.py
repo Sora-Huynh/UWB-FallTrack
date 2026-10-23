@@ -1,6 +1,6 @@
 import numpy as np
 
-from uwb_falltrack.edge_curves import NAMES, centroid_speed, edge_curves
+from uwb_falltrack.features.edge_curves import NAMES, centroid_speed, edge_curves
 
 
 def test_onset_and_offset_mark_a_burst():

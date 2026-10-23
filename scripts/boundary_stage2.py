@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from uwb_falltrack.boundary_model import BoundaryModel, Signals, training_samples
+from uwb_falltrack.models.boundary_model import BoundaryModel, Signals, training_samples
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events
 from uwb_falltrack.postprocess import events_from_probs, ground_truth, score, summary
 

@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 
-from uwb_falltrack.layer2_cnn import CNN, N_CH, WIN, Sample, StreamInput, predict, stream_curves, train_cnn, window
+from uwb_falltrack.models.layer2_cnn import CNN, N_CH, WIN, Sample, StreamInput, predict, stream_curves, train_cnn, window
 
 
 def test_curves_shape_and_no_position():
@@ -45,7 +45,7 @@ def test_cnn_separates_toy_classes():
 
 
 def test_group_weights_follow_shares():
-    from uwb_falltrack.layer2_cnn import group_weights
+    from uwb_falltrack.models.layer2_cnn import group_weights
     s = [Sample(0, 0, 1, 1, "pos")] * 10 + [Sample(0, 0, 1, 0, "hard")] * 2 + [Sample(0, 0, 1, 0, "easy")] * 88
     w = group_weights(s, {"pos": 60, "hard": 30, "easy": 10})
     assert abs(w.mean() - 1) < 1e-9

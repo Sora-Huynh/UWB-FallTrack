@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from uwb_falltrack.analysis import GROUP_INDEX
-from uwb_falltrack.gbm_cv import Sampling, TrainStream, cluster_features, sample_weights, training_rows
+from uwb_falltrack.models.gbm_cv import Sampling, TrainStream, cluster_features, sample_weights, training_rows
 import pandas as pd
 
 

@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 from scipy.ndimage import uniform_filter1d
 
-from uwb_falltrack.edge_curves import NAMES
+from uwb_falltrack.features.edge_curves import NAMES
 from uwb_falltrack.io import RATE_HZ, load_events
 
 ROOT = Path(__file__).resolve().parents[1]

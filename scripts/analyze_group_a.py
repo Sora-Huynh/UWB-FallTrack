@@ -28,7 +28,7 @@ from abc2027.evaluate import temporal_iou
 from uwb_falltrack.analysis import GROUPS, frame_groups
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events, load_stream
 from uwb_falltrack.postprocess import events_from_probs
-from uwb_falltrack.posture import amplitude
+from uwb_falltrack.features.posture import amplitude
 
 ROOT = Path(__file__).resolve().parents[1]
 FEAT = ROOT / "experiments" / "gbm_features_v2"

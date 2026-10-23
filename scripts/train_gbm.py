@@ -3,7 +3,7 @@
     python scripts/train_gbm.py [--features v1|v2] [--params default|reg] [--out DIR] [--force-features]
 
 Data rule: the model is trained on the 13 training streams; the 5 validation streams are used to
-validate it (early stopping, threshold choice, scores). Features: ``uwb_falltrack.gbm_features``.
+validate it (early stopping, threshold choice, scores). Features: ``uwb_falltrack.features.gbm_features``.
 Events: ``uwb_falltrack.postprocess`` (hysteresis, official evaluator, flagged falls ignored).
 
 Outputs in ``--out``: model, validation probabilities, threshold sweep, summary, per-stream scores,
@@ -25,7 +25,7 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 
 from uwb_falltrack.analysis import GROUPS, frame_groups
 from uwb_falltrack.analysis_scores import alarms_from_scores, classify_alarms, score_stream
-from uwb_falltrack.gbm_features import stream_features
+from uwb_falltrack.features.gbm_features import stream_features
 from uwb_falltrack.io import DATA_ROOT, RATE_HZ, list_streams, stream_path
 from uwb_falltrack.postprocess import choose_plateau, events_from_probs, ground_truth, score, summary, sweep
 from uwb_falltrack.windows import load_norm_stats, load_stream_data

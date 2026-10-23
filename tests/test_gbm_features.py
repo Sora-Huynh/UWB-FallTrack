@@ -1,6 +1,6 @@
 import numpy as np
 
-from uwb_falltrack.gbm_features import _shift, base_signals, context_features, stream_features
+from uwb_falltrack.features.gbm_features import _shift, base_signals, context_features, stream_features
 
 STATS = {"mean": np.zeros(6, dtype=np.float32), "std": np.ones(6, dtype=np.float32)}
 
@@ -55,7 +55,7 @@ def test_v2_adds_features_and_stays_finite():
 
 
 def test_energy_area_grows_with_window_and_does_not_depend_on_stream_max():
-    from uwb_falltrack.gbm_features import extra_context_features
+    from uwb_falltrack.features.gbm_features import extra_context_features
     e = np.full(1000, -6.0)
     a = extra_context_features({f"{k}_{b}": e.copy() if b == "energy" else np.zeros(1000)
                                 for k in ("diff", "ema") for b in ("energy", "span", "radar_std")})
@@ -71,7 +71,7 @@ def test_energy_area_grows_with_window_and_does_not_depend_on_stream_max():
 
 
 def test_span_is_width_not_position():
-    from uwb_falltrack.gbm_features import extra_base_signals
+    from uwb_falltrack.features.gbm_features import extra_base_signals
     a = np.full((6, 10, 88), -20.0, dtype=np.float32); b = a.copy()
     a[:3, :, 10:21] = 5.0          # bins 10-20 active
     b[:3, :, 60:71] = 5.0          # same width, farther away

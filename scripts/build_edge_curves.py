@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from uwb_falltrack.edge_curves import edge_curves
+from uwb_falltrack.features.edge_curves import edge_curves
 from uwb_falltrack.io import list_streams
 from uwb_falltrack.preprocess import load_features
 

@@ -1,6 +1,6 @@
 import numpy as np
 
-from uwb_falltrack.boundary_model import BoundaryModel, OFFSETS, Signals, candidate_features, feature_names, training_samples
+from uwb_falltrack.models.boundary_model import BoundaryModel, OFFSETS, Signals, candidate_features, feature_names, training_samples
 
 
 def toy_stream(n=6000, falls=((20.0, 22.0), (60.0, 61.6), (95.0, 97.0))):

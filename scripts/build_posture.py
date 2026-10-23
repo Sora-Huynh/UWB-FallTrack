@@ -2,7 +2,7 @@
 
     python scripts/build_posture.py
 
-- ``experiments/posture/<stream>.npy``: ``(T, 6)`` curves from ``uwb_falltrack.posture``.
+- ``experiments/posture/<stream>.npy``: ``(T, 6)`` curves from ``uwb_falltrack.features.posture``.
 - ``experiments/gbm_features_v3/<stream>.npy``: the v2 features plus the 6 curves and the maximum of
   the two ``change_mean`` curves over +-2 s (8 columns), names in ``names.json``.
 
@@ -17,7 +17,7 @@ import numpy as np
 from scipy.ndimage import maximum_filter1d
 
 from uwb_falltrack.io import RATE_HZ, list_streams, load_stream
-from uwb_falltrack.posture import amplitude, names, posture_curves
+from uwb_falltrack.features.posture import amplitude, names, posture_curves
 
 ROOT = Path(__file__).resolve().parents[1]
 V2 = ROOT / "experiments" / "gbm_features_v2"

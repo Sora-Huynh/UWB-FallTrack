@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from uwb_falltrack.analysis import frame_groups
-from uwb_falltrack.gbm_cv import Sampling, TrainStream, cluster_features, permutation_importance_ap, run_cv, sample_weights, training_rows
+from uwb_falltrack.models.gbm_cv import Sampling, TrainStream, cluster_features, permutation_importance_ap, run_cv, sample_weights, training_rows
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events
 from uwb_falltrack.postprocess import events_from_probs, ground_truth, score, summary
 from uwb_falltrack.windows import load_stream_data

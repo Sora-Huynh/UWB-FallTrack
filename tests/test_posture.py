@@ -1,6 +1,6 @@
 import numpy as np
 
-from uwb_falltrack.posture import names, posture_curves
+from uwb_falltrack.features.posture import names, posture_curves
 
 
 def two_postures(n=3000, switch=1500, gain=1.0):

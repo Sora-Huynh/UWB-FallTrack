@@ -1,6 +1,6 @@
 import numpy as np
 
-from uwb_falltrack import boundaries as B
+from uwb_falltrack.models import boundaries as B
 
 EV = [{"t_start": 10.0, "t_end": 12.0, "score": 0.9, "t_alarm": None}]
 
