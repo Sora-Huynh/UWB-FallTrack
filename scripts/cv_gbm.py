@@ -29,7 +29,7 @@ from uwb_falltrack.windows import load_stream_data
 
 ROOT = Path(__file__).resolve().parents[1]
 FEAT = ROOT / "experiments" / "gbm_features_v2"
-FEATURE_DIRS = {"R8": ROOT / "experiments" / "gbm_features_v3"}
+FEATURE_DIRS = {r: ROOT / "experiments" / "gbm_features_v3" for r in ("R8", "R8f30", "R8f40", "R8f60")}
 OUT = ROOT / "experiments" / "cv"
 BASE = dict(subsample_freq=1, random_state=2027, n_jobs=-1, verbose=-1)
 PARAMS = {
@@ -46,6 +46,10 @@ RUNS = {   # name: (params, sampling, feature list file or None)
     "R3": ("default", Sampling(exclude_near_flagged=True, hard_share=0.0), None),
     "R4": ("default", Sampling(exclude_near_flagged=True, hard_share=0.35), None),
     "R8": ("default", Sampling(exclude_near_flagged=True, hard_share=0.35), None),     # R4 + posture features
+    # R8 with another total weight for the fall frames (hard frames stay at 35 %, normal frames get the rest)
+    "R8f30": ("default", Sampling(exclude_near_flagged=True, fall_share=0.30, hard_share=0.35), None),
+    "R8f40": ("default", Sampling(exclude_near_flagged=True, fall_share=0.40, hard_share=0.35), None),
+    "R8f60": ("default", Sampling(exclude_near_flagged=True, fall_share=0.60, hard_share=0.35), None),
     # R5-R7 are filled in after R2-R4: the sampling of the best of R2-R4, see BEST_SAMPLING
 }
 BEST_SAMPLING_FILE = OUT / "best_sampling.json"
