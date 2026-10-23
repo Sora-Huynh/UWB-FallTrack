@@ -94,6 +94,20 @@ class Sample:
     start_s: float
     end_s: float
     label: int
+    group: str = ""           # source group used by ``shares`` in ``train_cnn`` (e.g. "pos", "hard", "easy")
+
+
+def group_weights(samples: list[Sample], shares: dict[str, float]) -> np.ndarray:
+    """Per-sample weights so that each group's total weight follows ``shares``; mean weight 1."""
+    g = np.array([x.group for x in samples])
+    w = np.zeros(len(samples))
+    for name, share in shares.items():
+        m = g == name
+        if m.any():
+            w[m] = share / m.sum()
+    if (w == 0).any():
+        raise ValueError(f"groups without a share: {sorted(set(g[w == 0]))}")
+    return w * len(w) / w.sum()
 
 
 def augment(x: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -122,14 +136,21 @@ class Normaliser:
 
 
 def train_cnn(inputs: list[StreamInput], samples: list[Sample], epochs: int = 30, batch: int = 64, lr: float = 1e-3,
-              seed: int = 0, jitter_s: float = 0.5, verbose: bool = False) -> CNN:
+              seed: int = 0, jitter_s: float = 0.5, verbose: bool = False, shares: dict[str, float] | None = None) -> CNN:
+    """``shares``: total weight of each sample group (see ``group_weights``); without it, positives are
+    up-weighted to balance the negatives."""
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     model = CNN(inputs[0].n_channels)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-3)
     y = np.array([s.label for s in samples], dtype=np.float32)
-    pos_weight = torch.tensor((y == 0).sum() / max((y == 1).sum(), 1), dtype=torch.float32)
-    loss_fn = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    if shares is None:
+        sw = np.ones(len(samples), dtype=np.float32)
+        pos_weight = torch.tensor((y == 0).sum() / max((y == 1).sum(), 1), dtype=torch.float32)
+        loss_fn = nn.BCEWithLogitsLoss(pos_weight=pos_weight, reduction="none")
+    else:
+        sw = group_weights(samples, shares).astype(np.float32)
+        loss_fn = nn.BCEWithLogitsLoss(reduction="none")
     for ep in range(epochs):
         model.train()
         order = rng.permutation(len(samples))
@@ -140,7 +161,7 @@ def train_cnn(inputs: list[StreamInput], samples: list[Sample], epochs: int = 30
                                           rng.uniform(-jitter_s, jitter_s)), rng) for i in idx])
             xb, yb = torch.from_numpy(xb), torch.from_numpy(y[idx])
             opt.zero_grad()
-            loss = loss_fn(model(xb), yb)
+            loss = (loss_fn(model(xb), yb) * torch.from_numpy(sw[idx])).mean()
             loss.backward()
             opt.step()
             total += loss.item() * len(idx)

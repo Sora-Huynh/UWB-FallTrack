@@ -42,3 +42,11 @@ def test_cnn_separates_toy_classes():
     p = predict(model, inp, [{"t_start": s.start_s, "t_end": s.end_s} for s in samples])
     y = np.array([s.label for s in samples])
     assert p[y == 1].min() > p[y == 0].max()                  # every fall ranks above every non-fall
+
+
+def test_group_weights_follow_shares():
+    from uwb_falltrack.layer2_cnn import group_weights
+    s = [Sample(0, 0, 1, 1, "pos")] * 10 + [Sample(0, 0, 1, 0, "hard")] * 2 + [Sample(0, 0, 1, 0, "easy")] * 88
+    w = group_weights(s, {"pos": 60, "hard": 30, "easy": 10})
+    assert abs(w.mean() - 1) < 1e-9
+    assert np.allclose([w[:10].sum(), w[10:12].sum(), w[12:].sum()], [60, 30, 10])

@@ -9,6 +9,15 @@ and 2). Backup: R8 + layer 3 without layer 2 (the "R8 + layer 3" row of the same
 ``--seed N`` (N >= 1) repeats the run with other random seeds: layer-1 probabilities from
 ``experiments/cv/RUN_sN`` (``cv_gbm.py run RUN --seed N``), other CNN and layer-3 seeds, results in
 ``..._sN``. ``--train-only`` stops after the cross-validation on train (validation is not read).
+``--score MODE`` sets the score a candidate is kept by (and submitted with): ``l2`` (default) the
+layer-2 probability, ``mean`` / ``geo`` the arithmetic / geometric mean of the layer-1 peak
+probability and the layer-2 probability, ``min`` the smaller of the two; results go to ``..._scoreMODE``
+(layer-2 scores are taken from the run without it, so combine with ``--reuse-layer2``).
+``--mix P,H,E`` trains layer 2 with group weights instead of balancing positives: total weight P %
+for positives, H % for hard negatives (layer-1 candidates that do not touch a fall) and E % for easy
+negatives (strong-motion and random intervals). ``--hard-runs`` adds as hard negatives the non-fall
+candidates (threshold ``EXTRA_HI``) of the other layer-1 cross-validation runs in ``HARD_RUNS``
+(all out-of-fold on train). Results go to ``..._mixPHE[_hardruns]``.
 ``--edge-curves`` gives layer 3 the boundary curves of ``experiments/edge_curves`` (feature group B);
 results then go to ``..._edgeB`` (layer-2 scores are taken from the run without it, so combine with
 ``--reuse-layer2``).
@@ -67,16 +76,24 @@ POSTURE = "--posture" in sys.argv
 SEED = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 0
 TRAIN_ONLY = "--train-only" in sys.argv
 EDGE_B = "--edge-curves" in sys.argv
+SCORE = sys.argv[sys.argv.index("--score") + 1] if "--score" in sys.argv else "l2"
+MIX = [float(v) for v in sys.argv[sys.argv.index("--mix") + 1].split(",")] if "--mix" in sys.argv else None
+HARD_FROM_RUNS = "--hard-runs" in sys.argv
+HARD_RUNS = ("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R4_s1", "R4_s2", "R8_s1", "R8_s2")
 CV = ROOT / "experiments" / "cv" / (LAYER1 + (f"_s{SEED}" if SEED else ""))
 FEAT = ROOT / "experiments" / "gbm_features_v2"
 PROC = ROOT / "data" / "processed"
 BASE_OUT = ROOT / "experiments" / "layer2"
 BOOST = int(sys.argv[sys.argv.index("--chute04-boost") + 1]) if "--chute04-boost" in sys.argv else 1
 OUT = ROOT / "experiments" / ("layer2" + (f"_{LAYER1}" if LAYER1 != "R4" else "") + ("_posture" if POSTURE else "")
-                              + (f"_c04x{BOOST}" if BOOST != 1 else "") + (f"_s{SEED}" if SEED else ""))
+                              + (f"_c04x{BOOST}" if BOOST != 1 else "")
+                              + ("_mix" + "".join(f"{v:g}" for v in MIX) if MIX else "")
+                              + ("_hardruns" if HARD_FROM_RUNS else "") + (f"_s{SEED}" if SEED else ""))
 L2_DIR = OUT                       # where layer-2 scores and CNNs live
 if EDGE_B:
     OUT = OUT.with_name(OUT.name + "_edgeB")
+if SCORE != "l2":
+    OUT = OUT.with_name(OUT.name + f"_score{SCORE}")
 NAMES = json.loads((FEAT / "names.json").read_text())
 COLS = [NAMES.index("diff_energy_area0.5s"), NAMES.index("ema_energy_area0.5s")]
 
@@ -145,11 +162,11 @@ def layer2_samples(k: int, cands: list, extra: list, energy: np.ndarray, falls: 
     for c in cands:
         y = label(c, falls, flagged)
         if y is not None:
-            out += [Sample(k, c["t_start"], c["t_end"], y)] * (repeats(c, falls) if y == 1 else 1)
+            out += [Sample(k, c["t_start"], c["t_end"], y, "pos" if y == 1 else "hard")] * (repeats(c, falls) if y == 1 else 1)
     for t0, t1, ft in falls:
         for _ in range(N_JITTER * (BOOST if ft == "Chute04" else 1)):
-            out.append(Sample(k, t0 + rng.uniform(-1, 1), t1 + rng.uniform(-1, 1), 1))
-    out += [Sample(k, c["t_start"], c["t_end"], 0) for c in extra if label(c, falls, flagged) == 0]
+            out.append(Sample(k, t0 + rng.uniform(-1, 1), t1 + rng.uniform(-1, 1), 1, "pos"))
+    out += [Sample(k, c["t_start"], c["t_end"], 0, "hard") for c in extra if label(c, falls, flagged) == 0]
     t = np.arange(len(energy)) / RATE_HZ
     free = np.ones(len(energy), bool)
     for t0, t1, _ in falls + flagged:
@@ -159,12 +176,29 @@ def layer2_samples(k: int, cands: list, extra: list, energy: np.ndarray, falls: 
     for pool, n in ((np.flatnonzero(strong), N_MOTION), (np.flatnonzero(free), N_RANDOM)):
         for c in rng.choice(pool, size=min(n, len(pool)), replace=False) / RATE_HZ:
             half = rng.uniform(0.5, 1.5)
-            out.append(Sample(k, c - half, c + half, 0))
+            out.append(Sample(k, c - half, c + half, 0, "easy"))
     return out
 
 
+def other_run_negatives(k: int, sid: str, have: list[Sample], falls: list, flagged: list) -> list[Sample]:
+    """Non-fall candidates of the other layer-1 runs on stream ``sid`` not repeating a negative already in ``have``."""
+    new = []
+    for run in HARD_RUNS:
+        d = ROOT / "experiments" / "cv" / run
+        if d == CV or not (d / "oof_probs.npz").exists():
+            continue
+        for c in events_from_probs(np.load(d / "oof_probs.npz")[sid], EXTRA_HI, 0.5):
+            if label(c, falls, flagged) != 0:
+                continue
+            if any(x.label == 0 and temporal_iou(c["t_start"], c["t_end"], x.start_s, x.end_s) > 0.5 for x in have + new):
+                continue
+            new.append(Sample(k, c["t_start"], c["t_end"], 0, "hard"))
+    return new
+
+
 def fit_ensemble(inputs, samples):
-    return [train_cnn(inputs, samples, epochs=EPOCHS, seed=s) for s in SEEDS]
+    shares = None if MIX is None else dict(zip(("pos", "hard", "easy"), MIX))
+    return [train_cnn(inputs, samples, epochs=EPOCHS, seed=s, shares=shares) for s in SEEDS]
 
 
 def score_with(models, inp, cands) -> np.ndarray:
@@ -177,8 +211,19 @@ def fit_l3(l3: dict, streams: list) -> BoundaryModel:
     return BoundaryModel.fit(X, ys, ye, params, win_s=L3_WIN_S, max_move_s=L3_MAX_MOVE_S)
 
 
+COMBINE = {"l2": lambda p1, p2: p2, "mean": lambda p1, p2: (p1 + p2) / 2,
+           "geo": lambda p1, p2: np.sqrt(p1 * p2), "min": lambda p1, p2: min(p1, p2)}
+
+
 def keep(cands: list, p: np.ndarray, tau: float) -> list:
-    return [{**c, "score": float(q)} for c, q in zip(cands, p) if q >= tau]
+    """Candidates whose score (``SCORE``: layer-2 probability, possibly combined with the layer-1 peak
+    probability ``c["score"]``) reaches ``tau``; the kept candidate carries that score."""
+    out = []
+    for c, q in zip(cands, p):
+        sc = float(COMBINE[SCORE](c["score"], float(q)))
+        if sc >= tau:
+            out.append({**c, "score": sc})
+    return out
 
 
 def recall_by_type(events: dict, falls: dict, theta: float = 0.3) -> dict:
@@ -213,6 +258,14 @@ def main() -> None:
     energy = {s: np.asarray(np.load(FEAT / f"{s}.npy", mmap_mode="r")[:, COLS[0]]) for s in ids}
     l2 = {s: layer2_samples(k, cands[s], extra[s], energy[s], falls.get(s, []), flagged.get(s, []), rng)
           for k, s in enumerate(ids)}
+    if HARD_FROM_RUNS:
+        for k, s in enumerate(ids):
+            l2[s] += other_run_negatives(k, s, l2[s], falls.get(s, []), flagged.get(s, []))
+    by_group = {}
+    for v in l2.values():
+        for x in v:
+            by_group[x.group] = by_group.get(x.group, 0) + 1
+    print("layer-2 samples by group:", by_group, flush=True)
     l3 = {s: training_samples(sig[s], cands[s], [(a, b) for a, b, _ in falls.get(s, [])], rng=rng,
                               jitter_s=L3_JITTER_S, win_s=L3_WIN_S) for s in ids}
     reuse = "--reuse-layer2" in sys.argv
@@ -221,8 +274,8 @@ def main() -> None:
           flush=True)
 
     # cross-validation on train
-    if EDGE_B and not reuse:
-        raise SystemExit("--edge-curves only changes layer 3: use it with --reuse-layer2")
+    if (EDGE_B or SCORE != "l2") and not reuse:
+        raise SystemExit("--edge-curves / --score only change layers 3 / keeping: use them with --reuse-layer2")
     if reuse and not (L2_DIR / "train_oof_layer2.npz").exists():
         raise SystemExit(f"--reuse-layer2: no previous layer-2 run in {L2_DIR}")
     p_oof = dict(np.load(L2_DIR / "train_oof_layer2.npz")) if reuse else {}
@@ -254,7 +307,8 @@ def main() -> None:
     np.savez(OUT / "train_oof_layer2.npz", **{s: p_oof[s] for s in ids})
     json.dump(cv_events, open(OUT / "train_cv_events.json", "w"))
     if TRAIN_ONLY:
-        json.dump({"keep_threshold": tau, "layer1": LAYER1, "posture": POSTURE, "seed": SEED, "train_cv": cv},
+        json.dump({"keep_threshold": tau, "layer1": LAYER1, "posture": POSTURE, "seed": SEED, "mix": MIX,
+                   "hard_runs": HARD_FROM_RUNS, "score": SCORE, "train_cv": cv},
                   open(OUT / "results.json", "w", encoding="utf-8"), indent=2)
         for k, v in cv.items():
             print(f"  {k:24s} F1 {v['f1_mean']:.3f} | @0.1 {v['f1@0.1']:.3f} @0.3 {v['f1@0.3']:.3f} @0.5 {v['f1@0.5']:.3f}"
@@ -293,7 +347,8 @@ def main() -> None:
     pd.DataFrame(rows).to_csv(OUT / "val_candidates.csv", index=False)
     rows = [{"stream_id": s, **e} for s in vids for e in vb[s]]
     pd.DataFrame(rows).to_csv(OUT / "val_events.csv", index=False)
-    json.dump({"proposal_threshold": PROPOSAL_HI, "keep_threshold": tau, "layer1": LAYER1, "posture": POSTURE, "seeds": list(SEEDS), "chute04_boost": BOOST, "epochs": EPOCHS,
+    json.dump({"proposal_threshold": PROPOSAL_HI, "keep_threshold": tau, "layer1": LAYER1, "posture": POSTURE, "seeds": list(SEEDS), "chute04_boost": BOOST, "mix": MIX,
+               "hard_runs": HARD_FROM_RUNS, "epochs": EPOCHS,
                "layer3": {"win_s": L3_WIN_S, "max_move_s": L3_MAX_MOVE_S, "jitter_s": L3_JITTER_S},
                "train_cv": cv, "val_once": val}, open(OUT / "results.json", "w", encoding="utf-8"), indent=2)
     print(f"keep threshold {tau:.2f}  ({time.time() - t_start:.0f} s)")
