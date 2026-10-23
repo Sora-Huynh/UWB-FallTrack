@@ -1,0 +1,26 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\setmainfont{lmroman10-regular.otf}[BoldFont=lmroman10-bold.otf,ItalicFont=lmroman10-italic.otf,BoldItalicFont=lmroman10-bolditalic.otf]
+\setsansfont{lmsans10-regular.otf}[BoldFont=lmsans10-bold.otf,ItalicFont=lmsans10-oblique.otf,BoldItalicFont=lmsans10-boldoblique.otf]
+\setmonofont{lmmono10-regular.otf}[BoldFont=lmmonolt10-bold.otf,ItalicFont=lmmono10-italic.otf,BoldItalicFont=lmmonolt10-boldoblique.otf]
+\usepackage[english]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,tabularx,array,graphicx,float,enumitem}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdfauthor={Tai Nguyen Thanh},pdftitle={UWB-FallTrack: Step 04}}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\emergencystretch}{1em}
+\title{UWB-FallTrack: Confusion Analysis\\Step 04 --- Position and Dataset Shortcuts}
+\author{Tai Nguyen Thanh}
+\date{Analysis of the 13 training streams}
+\begin{document}
+\maketitle
+\input{shortcuts_en.tex}
+\clearpage
+\appendix
+\begingroup\small
+\input{shortcuts_appendix_en.tex}
+\endgroup
+\end{document}
