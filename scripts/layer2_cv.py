@@ -1,5 +1,9 @@
 """Three-layer detector: LightGBM proposals -> CNN verification -> boundary regression.
 
+Chosen configuration (decided 2026-10-23 from 3 seeds of train cross-validation, see
+``scripts/compare_seeds.py``): ``--layer1 R8 --posture`` (three layers, posture curves in layers 1
+and 2). Backup: R8 + layer 3 without layer 2 (the "R8 + layer 3" row of the same run).
+
     python scripts/layer2_cv.py [--layer1 RUN] [--posture] [--reuse-layer2] [--chute04-boost K] [--seed N] [--train-only]
 
 ``--seed N`` (N >= 1) repeats the run with other random seeds: layer-1 probabilities from
