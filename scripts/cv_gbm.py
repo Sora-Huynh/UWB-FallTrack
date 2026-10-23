@@ -4,7 +4,8 @@
     python scripts/cv_gbm.py importance R4           # permutation importance with the settings of a run
     python scripts/cv_gbm.py final R7                # train on all 13 streams, score validation once
 
-Feature cache: ``experiments/gbm_features_v2`` (written by ``scripts/train_gbm.py --features v2``).
+Feature cache: ``experiments/gbm_features_v2`` (written by ``scripts/train_gbm.py --features v2``);
+runs listed in ``FEATURE_DIRS`` use another cache (R8: v3 = v2 + posture curves, ``scripts/build_posture.py``).
 Results: ``experiments/cv/<run>/``. The validation streams are only read by ``final``, which uses the
 threshold chosen on the pooled out-of-fold training predictions.
 """
@@ -27,6 +28,7 @@ from uwb_falltrack.windows import load_stream_data
 
 ROOT = Path(__file__).resolve().parents[1]
 FEAT = ROOT / "experiments" / "gbm_features_v2"
+FEATURE_DIRS = {"R8": ROOT / "experiments" / "gbm_features_v3"}
 OUT = ROOT / "experiments" / "cv"
 BASE = dict(subsample_freq=1, random_state=2027, n_jobs=-1, verbose=-1)
 PARAMS = {
@@ -42,14 +44,19 @@ RUNS = {   # name: (params, sampling, feature list file or None)
     "R2": ("default", Sampling(exclude_near_flagged=True, hard_share=0.25), None),
     "R3": ("default", Sampling(exclude_near_flagged=True, hard_share=0.0), None),
     "R4": ("default", Sampling(exclude_near_flagged=True, hard_share=0.35), None),
+    "R8": ("default", Sampling(exclude_near_flagged=True, hard_share=0.35), None),     # R4 + posture features
     # R5-R7 are filled in after R2-R4: the sampling of the best of R2-R4, see BEST_SAMPLING
 }
 BEST_SAMPLING_FILE = OUT / "best_sampling.json"
 
 
-def load_train() -> tuple[list[TrainStream], list[str]]:
-    names = json.loads((FEAT / "names.json").read_text())
-    streams = [TrainStream(s, np.load(FEAT / f"{s}.npy"), load_stream_data(s).labels, frame_groups(s))
+def feat_dir(run: str) -> Path:
+    return FEATURE_DIRS.get(run, FEAT)
+
+
+def load_train(feat: Path = FEAT) -> tuple[list[TrainStream], list[str]]:
+    names = json.loads((feat / "names.json").read_text())
+    streams = [TrainStream(s, np.load(feat / f"{s}.npy"), load_stream_data(s).labels, frame_groups(s))
                for s in list_streams("train")]
     return streams, names
 
@@ -73,9 +80,9 @@ def run_spec(name: str):
 
 
 def cmd_run(names: list[str]) -> None:
-    streams, feat_names = load_train()
     ground, events = ground_truth("train"), load_events("train")
     for name in names:
+        streams, feat_names = load_train(feat_dir(name))
         pkey, sampling, feat_file = run_spec(name)
         cols = None
         if feat_file is not None:
@@ -115,7 +122,7 @@ def cmd_importance(name: str) -> None:
 
 def cmd_final(name: str) -> None:
     """Train ``name``'s configuration on all 13 streams and score the 5 validation streams once."""
-    streams, feat_names = load_train()
+    streams, feat_names = load_train(feat_dir(name))
     pkey, sampling, feat_file = run_spec(name)
     params = PARAMS[pkey]
     cols = slice(None) if feat_file is None else [feat_names.index(f) for f in json.loads(Path(feat_file).read_text())]
@@ -125,7 +132,7 @@ def cmd_final(name: str) -> None:
     kind = np.concatenate([r[2] for r in rows])
     model = lgb.LGBMClassifier(**params).fit(X, y, sample_weight=sample_weights(y, kind, sampling))
     hi = json.loads((OUT / name / "summary.json").read_text())["threshold"]      # chosen on training OOF
-    vfeat = ROOT / "experiments" / "gbm_features_v2"
+    vfeat = feat_dir(name)
     probs = {s: model.predict_proba(np.load(vfeat / f"{s}.npy")[:, cols])[:, 1] for s in list_streams("val")}
     ground = ground_truth("val")
     durations = {s: len(p) / RATE_HZ for s, p in probs.items()}

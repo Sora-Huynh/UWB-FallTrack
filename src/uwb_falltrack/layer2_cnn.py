@@ -9,7 +9,9 @@ Input channels, at ``RATE`` Hz (the 50 Hz frames are averaged in pairs):
   max over range bins, share of bins above ``ACTIVE_Z`` (18 channels; no absolute range position);
 - log motion energy of the difference and EMA channels (2);
 - the layer-1 fall probability (1);
-- a mask that is 1 inside the candidate interval (1).
+- a mask that is 1 inside the candidate interval (1);
+- optionally more per-frame curves appended to ``StreamInput.curves`` (e.g. posture change), after
+  the 20 above; the number of channels then follows ``curves``.
 Channels are standardised with statistics of the training streams.
 """
 from __future__ import annotations
@@ -46,24 +48,29 @@ def stream_curves(raw: np.ndarray, stats: dict, e_diff: np.ndarray, e_ema: np.nd
 
 @dataclass
 class StreamInput:
-    curves: np.ndarray        # (20, T) at 50 Hz
+    curves: np.ndarray        # (20 + extra, T) at 50 Hz
     prob: np.ndarray          # (T,) layer-1 probability at 50 Hz
 
     @property
     def n(self) -> int:
         return self.prob.shape[0]
 
+    @property
+    def n_channels(self) -> int:
+        return self.curves.shape[0] + 2
+
 
 def window(inp: StreamInput, start_s: float, end_s: float, shift_s: float = 0.0) -> np.ndarray:
-    """``(N_CH, WIN)`` input for one candidate; the window is centred on the candidate (+ ``shift_s``)."""
+    """``(n_channels, WIN)`` input for one candidate; the window is centred on the candidate (+ ``shift_s``)."""
     c = (start_s + end_s) / 2 + shift_s
     t = c - WINDOW_S / 2 + (np.arange(WIN * DOWN)) / RATE_HZ
     idx = np.clip(np.round(t * RATE_HZ).astype(int), 0, inp.n - 1)
-    x = np.empty((N_CH, WIN * DOWN), dtype=np.float32)
-    x[:20] = inp.curves[:, idx]
-    x[20] = inp.prob[idx]
-    x[21] = ((t >= start_s) & (t < end_s)).astype(np.float32)
-    return x.reshape(N_CH, WIN, DOWN).mean(axis=2)
+    c = inp.curves.shape[0]
+    x = np.empty((c + 2, WIN * DOWN), dtype=np.float32)
+    x[:c] = inp.curves[:, idx]
+    x[c] = inp.prob[idx]
+    x[c + 1] = ((t >= start_s) & (t < end_s)).astype(np.float32)
+    return x.reshape(c + 2, WIN, DOWN).mean(axis=2)
 
 
 class CNN(nn.Module):
@@ -118,7 +125,7 @@ def train_cnn(inputs: list[StreamInput], samples: list[Sample], epochs: int = 30
               seed: int = 0, jitter_s: float = 0.5, verbose: bool = False) -> CNN:
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
-    model = CNN()
+    model = CNN(inputs[0].n_channels)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-3)
     y = np.array([s.label for s in samples], dtype=np.float32)
     pos_weight = torch.tensor((y == 0).sum() / max((y == 1).sum(), 1), dtype=torch.float32)

@@ -1,11 +1,15 @@
 """Three-layer detector: LightGBM proposals -> CNN verification -> boundary regression.
 
-    python scripts/layer2_cv.py [--reuse-layer2] [--chute04-boost K]
+    python scripts/layer2_cv.py [--layer1 RUN] [--posture] [--reuse-layer2] [--chute04-boost K]
+
+``--layer1 RUN`` takes the layer-1 probabilities of another LightGBM run (default R4; R8 = R4 +
+posture features). ``--posture`` adds the 6 posture-change curves (``experiments/posture``) as CNN
+channels. Results go to ``experiments/layer2[_RUN][_posture][_c04xK]/``.
 
 ``--reuse-layer2`` loads the layer-2 out-of-fold scores and final CNNs of a previous run (layer 2 is
 not retrained; useful when only layer 3 changes). ``--chute04-boost K`` gives every training
 ``Chute04`` K times as many jittered positives and repeats its layer-1 candidates K times (Chute04 is
-the fall type layer 2 rejects most); results then go to ``experiments/layer2_c04x{K}/``.
+the fall type layer 2 rejects most).
 
 1. Layer 1: R4 out-of-fold probabilities on the 13 training streams, cut at a low threshold
    (``PROPOSAL_HI``) so that most falls (including ``Chute04``) get a candidate interval.
@@ -47,12 +51,15 @@ from uwb_falltrack.layer2_cnn import CNN, Normaliser, Sample, StreamInput, predi
 from uwb_falltrack.postprocess import choose_plateau, events_from_probs, ground_truth, score, summary
 
 ROOT = Path(__file__).resolve().parents[1]
-CV = ROOT / "experiments" / "cv" / "R4"
+LAYER1 = sys.argv[sys.argv.index("--layer1") + 1] if "--layer1" in sys.argv else "R4"
+POSTURE = "--posture" in sys.argv
+CV = ROOT / "experiments" / "cv" / LAYER1
 FEAT = ROOT / "experiments" / "gbm_features_v2"
 PROC = ROOT / "data" / "processed"
 BASE_OUT = ROOT / "experiments" / "layer2"
 BOOST = int(sys.argv[sys.argv.index("--chute04-boost") + 1]) if "--chute04-boost" in sys.argv else 1
-OUT = BASE_OUT if BOOST == 1 else ROOT / "experiments" / f"layer2_c04x{BOOST}"
+OUT = ROOT / "experiments" / ("layer2" + (f"_{LAYER1}" if LAYER1 != "R4" else "") + ("_posture" if POSTURE else "")
+                              + (f"_c04x{BOOST}" if BOOST != 1 else ""))
 NAMES = json.loads((FEAT / "names.json").read_text())
 COLS = [NAMES.index("diff_energy_area0.5s"), NAMES.index("ema_energy_area0.5s")]
 
@@ -81,7 +88,10 @@ def curves(stream_id: str) -> np.ndarray:
         raw = np.load(PROC / f"{stream_id}.npy", mmap_mode="r")
         x = np.load(FEAT / f"{stream_id}.npy", mmap_mode="r")
         np.save(path, stream_curves(raw, dict(np.load(PROC / "norm_stats.npz")), x[:, COLS[0]], x[:, COLS[1]]))
-    return np.load(path)
+    c = np.load(path)
+    if POSTURE:
+        c = np.vstack([c, np.load(ROOT / "experiments" / "posture" / f"{stream_id}.npy").T])
+    return c
 
 
 def signals(stream_id: str, prob: np.ndarray) -> Signals:
@@ -214,8 +224,8 @@ def main() -> None:
     tau = float(choose_plateau(sweep))
     base = {s: events_from_probs(oof[s], hi_r4, 0.5) for s in ids}
     cv = {
-        "R4 (threshold %.2f)" % hi_r4: report(base, ground, dur, falls),
-        "R4 + layer 3": report({s: l3_fold[s].refine(sig[s], base[s]) for s in ids}, ground, dur, falls),
+        "%s (threshold %.2f)" % (LAYER1, hi_r4): report(base, ground, dur, falls),
+        LAYER1 + " + layer 3": report({s: l3_fold[s].refine(sig[s], base[s]) for s in ids}, ground, dur, falls),
         "layer 1 (0.2) + layer 2": report({s: keep(cands[s], p_oof[s], tau) for s in ids}, ground, dur, falls),
         "layer 1 + 2 + 3": report({s: l3_fold[s].refine(sig[s], keep(cands[s], p_oof[s], tau)) for s in ids},
                                   ground, dur, falls),
@@ -226,7 +236,7 @@ def main() -> None:
     if reuse:
         models = []
         for state in torch.load(OUT / "cnn_models.pt"):
-            m = CNN(); m.load_state_dict(state); models.append(m.eval())
+            m = CNN(inputs[0].n_channels); m.load_state_dict(state); models.append(m.eval())
     else:
         models = fit_ensemble(inputs, [x for s in ids for x in l2[s]])
         torch.save([m.state_dict() for m in models], OUT / "cnn_models.pt")
@@ -244,8 +254,8 @@ def main() -> None:
     vbase = {s: events_from_probs(vprob[s], hi_r4, 0.5) for s in vids}
     vground = ground_truth("val")
     val = {
-        "R4 (threshold %.2f)" % hi_r4: report(vbase, vground, vdur, vfalls),
-        "R4 + layer 3": report({s: bm.refine(vsig[s], vbase[s]) for s in vids}, vground, vdur, vfalls),
+        "%s (threshold %.2f)" % (LAYER1, hi_r4): report(vbase, vground, vdur, vfalls),
+        LAYER1 + " + layer 3": report({s: bm.refine(vsig[s], vbase[s]) for s in vids}, vground, vdur, vfalls),
         "layer 1 (0.2) + layer 2": report({s: keep(vc[s], vp[s], tau) for s in vids}, vground, vdur, vfalls),
         "layer 1 + 2 + 3": report(vb, vground, vdur, vfalls),
     }
@@ -254,7 +264,7 @@ def main() -> None:
     pd.DataFrame(rows).to_csv(OUT / "val_candidates.csv", index=False)
     rows = [{"stream_id": s, **e} for s in vids for e in vb[s]]
     pd.DataFrame(rows).to_csv(OUT / "val_events.csv", index=False)
-    json.dump({"proposal_threshold": PROPOSAL_HI, "keep_threshold": tau, "seeds": list(SEEDS), "chute04_boost": BOOST, "epochs": EPOCHS,
+    json.dump({"proposal_threshold": PROPOSAL_HI, "keep_threshold": tau, "layer1": LAYER1, "posture": POSTURE, "seeds": list(SEEDS), "chute04_boost": BOOST, "epochs": EPOCHS,
                "layer3": {"win_s": L3_WIN_S, "max_move_s": L3_MAX_MOVE_S, "jitter_s": L3_JITTER_S},
                "train_cv": cv, "val_once": val}, open(OUT / "results.json", "w", encoding="utf-8"), indent=2)
     print(f"keep threshold {tau:.2f}  ({time.time() - t_start:.0f} s)")
