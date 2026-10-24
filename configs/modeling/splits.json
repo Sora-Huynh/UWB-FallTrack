@@ -1,0 +1,267 @@
+{
+  "schema_version": 1,
+  "split": "train",
+  "folds": [
+    {
+      "fold_id": 0,
+      "fit_stream_ids": [
+        "train_03",
+        "train_04",
+        "train_05",
+        "train_06",
+        "train_07",
+        "train_08",
+        "train_09",
+        "train_10",
+        "train_11",
+        "train_12"
+      ],
+      "tune_stream_ids": [
+        "train_01",
+        "train_02"
+      ],
+      "test_stream_id": "train_00"
+    },
+    {
+      "fold_id": 1,
+      "fit_stream_ids": [
+        "train_00",
+        "train_04",
+        "train_05",
+        "train_06",
+        "train_07",
+        "train_08",
+        "train_09",
+        "train_10",
+        "train_11",
+        "train_12"
+      ],
+      "tune_stream_ids": [
+        "train_02",
+        "train_03"
+      ],
+      "test_stream_id": "train_01"
+    },
+    {
+      "fold_id": 2,
+      "fit_stream_ids": [
+        "train_00",
+        "train_01",
+        "train_05",
+        "train_06",
+        "train_07",
+        "train_08",
+        "train_09",
+        "train_10",
+        "train_11",
+        "train_12"
+      ],
+      "tune_stream_ids": [
+        "train_03",
+        "train_04"
+      ],
+      "test_stream_id": "train_02"
+    },
+    {
+      "fold_id": 3,
+      "fit_stream_ids": [
+        "train_00",
+        "train_01",
+        "train_02",
+        "train_06",
+        "train_07",
+        "train_08",
+        "train_09",
+        "train_10",
+        "train_11",
+        "train_12"
+      ],
+      "tune_stream_ids": [
+        "train_04",
+        "train_05"
+      ],
+      "test_stream_id": "train_03"
+    },
+    {
+      "fold_id": 4,
+      "fit_stream_ids": [
+        "train_00",
+        "train_01",
+        "train_02",
+        "train_03",
+        "train_07",
+        "train_08",
+        "train_09",
+        "train_10",
+        "train_11",
+        "train_12"
+      ],
+      "tune_stream_ids": [
+        "train_05",
+        "train_06"
+      ],
+      "test_stream_id": "train_04"
+    },
+    {
+      "fold_id": 5,
+      "fit_stream_ids": [
+        "train_00",
+        "train_01",
+        "train_02",
+        "train_03",
+        "train_04",
+        "train_08",
+        "train_09",
+        "train_10",
+        "train_11",
+        "train_12"
+      ],
+      "tune_stream_ids": [
+        "train_06",
+        "train_07"
+      ],
+      "test_stream_id": "train_05"
+    },
+    {
+      "fold_id": 6,
+      "fit_stream_ids": [
+        "train_00",
+        "train_01",
+        "train_02",
+        "train_03",
+        "train_04",
+        "train_05",
+        "train_09",
+        "train_10",
+        "train_11",
+        "train_12"
+      ],
+      "tune_stream_ids": [
+        "train_07",
+        "train_08"
+      ],
+      "test_stream_id": "train_06"
+    },
+    {
+      "fold_id": 7,
+      "fit_stream_ids": [
+        "train_00",
+        "train_01",
+        "train_02",
+        "train_03",
+        "train_04",
+        "train_05",
+        "train_06",
+        "train_10",
+        "train_11",
+        "train_12"
+      ],
+      "tune_stream_ids": [
+        "train_08",
+        "train_09"
+      ],
+      "test_stream_id": "train_07"
+    },
+    {
+      "fold_id": 8,
+      "fit_stream_ids": [
+        "train_00",
+        "train_01",
+        "train_02",
+        "train_03",
+        "train_04",
+        "train_05",
+        "train_06",
+        "train_07",
+        "train_11",
+        "train_12"
+      ],
+      "tune_stream_ids": [
+        "train_09",
+        "train_10"
+      ],
+      "test_stream_id": "train_08"
+    },
+    {
+      "fold_id": 9,
+      "fit_stream_ids": [
+        "train_00",
+        "train_01",
+        "train_02",
+        "train_03",
+        "train_04",
+        "train_05",
+        "train_06",
+        "train_07",
+        "train_08",
+        "train_12"
+      ],
+      "tune_stream_ids": [
+        "train_10",
+        "train_11"
+      ],
+      "test_stream_id": "train_09"
+    },
+    {
+      "fold_id": 10,
+      "fit_stream_ids": [
+        "train_00",
+        "train_01",
+        "train_02",
+        "train_03",
+        "train_04",
+        "train_05",
+        "train_06",
+        "train_07",
+        "train_08",
+        "train_09"
+      ],
+      "tune_stream_ids": [
+        "train_11",
+        "train_12"
+      ],
+      "test_stream_id": "train_10"
+    },
+    {
+      "fold_id": 11,
+      "fit_stream_ids": [
+        "train_01",
+        "train_02",
+        "train_03",
+        "train_04",
+        "train_05",
+        "train_06",
+        "train_07",
+        "train_08",
+        "train_09",
+        "train_10"
+      ],
+      "tune_stream_ids": [
+        "train_12",
+        "train_00"
+      ],
+      "test_stream_id": "train_11"
+    },
+    {
+      "fold_id": 12,
+      "fit_stream_ids": [
+        "train_02",
+        "train_03",
+        "train_04",
+        "train_05",
+        "train_06",
+        "train_07",
+        "train_08",
+        "train_09",
+        "train_10",
+        "train_11"
+      ],
+      "tune_stream_ids": [
+        "train_00",
+        "train_01"
+      ],
+      "test_stream_id": "train_12"
+    }
+  ]
+}
+
