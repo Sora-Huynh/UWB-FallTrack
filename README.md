@@ -48,6 +48,17 @@ python scripts/preprocess.py
 
 Writes `data/processed/<stream_id>.npy`, shape `(6, T, 88)` float32, for every train and val stream: repeated-frame interpolation, then frame difference and EMA residual (τ = 1 s), I/Q amplitude, range bins 4–179 averaged in pairs, `log(x + 1e-7)`; channels are `diff_r0..r2, ema_r0..r2`. Per-channel normalisation statistics are fitted on train only (`norm_stats.npz`) and applied by `load_features`. Settings are saved in `params.json`. About 3 GB in total.
 
+## Modeling protocol
+
+Follow the [shared modeling guide](docs/modeling_protocol.md) and [model assignment plan](docs/model_development_plan.md). The 13 outer folds use 10 training streams for fitting, two for tuning and one for scoring. Fit normalization on the ten fit streams of each fold; the global statistics described above are unsuitable for these held-out comparisons.
+
+```bash
+python scripts/check_modeling_protocol.py --fold 0  # TRAIN headers and cache presence only
+python scripts/prepare_modeling.py --all-train     # unscaled caches, no global statistics
+```
+
+The cache preparer handles train only and records provenance beside each feature array. The preflight check does not load radar arrays or certify training readiness.
+
 ## Evaluate
 
 ```bash
@@ -105,7 +116,7 @@ Run `python -m uwb_falltrack.analysis_scores`, then open [notebook 01](notebooks
 | Preprocessing: I/Q amplitude, range pooling, log + normalisation, cached features | done |
 | Confusion analysis: groups and energy-based confusion (steps 00–01) | implemented; review pending; later steps in progress |
 | Energy-score post-processing and internal event-level evaluation | implemented in confusion analysis |
-| Model windowing and model-specific post-processing | to do |
+| Shared modeling splits, fold-local normalization, windows and event post-processing | implemented; see modeling guide; review pending |
 | Model training and prediction | to do |
 
 ## Citation
