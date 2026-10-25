@@ -29,6 +29,8 @@ candidates (threshold ``EXTRA_HI``) of the other layer-1 cross-validation runs i
 ``--val-only`` finishes a ``--train-only`` run of the same configuration: the layer-2 out-of-fold
 scores saved by it are reused (same keep threshold), the final CNNs are trained on all 13 streams and
 validation is scored.
+``--l3-passes N`` applies layer 3 N times in a row (each pass moves the edges of the previous
+pass); results go to ``..._l3xN`` (use with ``--reuse-layer2``).
 ``--edge-curves`` gives layer 3 the boundary curves of ``experiments/edge_curves`` (feature group B);
 results then go to ``..._edgeB`` (layer-2 scores are taken from the run without it, so combine with
 ``--reuse-layer2``).
@@ -106,6 +108,16 @@ if EDGE_B:
     OUT = OUT.with_name(OUT.name + "_edgeB")
 if SCORE != "l2":
     OUT = OUT.with_name(OUT.name + f"_score{SCORE}")
+L3_PASSES = int(sys.argv[sys.argv.index("--l3-passes") + 1]) if "--l3-passes" in sys.argv else 1
+if L3_PASSES != 1:
+    OUT = OUT.with_name(OUT.name + f"_l3x{L3_PASSES}")
+
+
+def refine(model: BoundaryModel, sig: Signals, events: list) -> list:
+    """Layer 3, applied ``L3_PASSES`` times."""
+    for _ in range(L3_PASSES):
+        events = model.refine(sig, events)
+    return events
 NAMES = json.loads((FEAT / "names.json").read_text())
 COLS = [NAMES.index("diff_energy_area0.5s"), NAMES.index("ema_energy_area0.5s")]
 
@@ -307,7 +319,7 @@ def main() -> None:
     ground = ground_truth("train")
     rows = []
     for tau in KEEP_GRID:
-        ev = {s: l3_fold[s].refine(sig[s], keep(cands[s], p_oof[s], tau)) for s in ids}
+        ev = {s: refine(l3_fold[s], sig[s], keep(cands[s], p_oof[s], tau)) for s in ids}
         rows.append({"threshold": float(tau), **summary(score(ev, ground, dur))})
     sweep = pd.DataFrame(rows)
     sweep.to_csv(OUT / "train_keep_sweep.csv", index=False)
@@ -315,9 +327,9 @@ def main() -> None:
     base = {s: events_from_probs(oof[s], hi_r4, 0.5) for s in ids}
     cv_events = {
         "%s (threshold %.2f)" % (LAYER1, hi_r4): base,
-        LAYER1 + " + layer 3": {s: l3_fold[s].refine(sig[s], base[s]) for s in ids},
+        LAYER1 + " + layer 3": {s: refine(l3_fold[s], sig[s], base[s]) for s in ids},
         "layer 1 (0.2) + layer 2": {s: keep(cands[s], p_oof[s], tau) for s in ids},
-        "layer 1 + 2 + 3": {s: l3_fold[s].refine(sig[s], keep(cands[s], p_oof[s], tau)) for s in ids},
+        "layer 1 + 2 + 3": {s: refine(l3_fold[s], sig[s], keep(cands[s], p_oof[s], tau)) for s in ids},
     }
     cv = {k: report(ev, ground, dur, falls) for k, ev in cv_events.items()}
     np.savez(OUT / "train_oof_layer2.npz", **{s: p_oof[s] for s in ids})
@@ -349,12 +361,12 @@ def main() -> None:
     vc = {s: events_from_probs(vprob[s], PROPOSAL_HI, 0.5) for s in vids}
     vp = {s: score_with(models, vin[s], vc[s]) for s in vids}
     vk = {s: keep(vc[s], vp[s], tau) for s in vids}
-    vb = {s: bm.refine(vsig[s], vk[s]) for s in vids}
+    vb = {s: refine(bm, vsig[s], vk[s]) for s in vids}
     vbase = {s: events_from_probs(vprob[s], hi_r4, 0.5) for s in vids}
     vground = ground_truth("val")
     val_events = {
         "%s (threshold %.2f)" % (LAYER1, hi_r4): vbase,
-        LAYER1 + " + layer 3": {s: bm.refine(vsig[s], vbase[s]) for s in vids},
+        LAYER1 + " + layer 3": {s: refine(bm, vsig[s], vbase[s]) for s in vids},
         "layer 1 (0.2) + layer 2": {s: keep(vc[s], vp[s], tau) for s in vids},
         "layer 1 + 2 + 3": vb,
     }
