@@ -352,12 +352,14 @@ def main() -> None:
     vb = {s: bm.refine(vsig[s], vk[s]) for s in vids}
     vbase = {s: events_from_probs(vprob[s], hi_r4, 0.5) for s in vids}
     vground = ground_truth("val")
-    val = {
-        "%s (threshold %.2f)" % (LAYER1, hi_r4): report(vbase, vground, vdur, vfalls),
-        LAYER1 + " + layer 3": report({s: bm.refine(vsig[s], vbase[s]) for s in vids}, vground, vdur, vfalls),
-        "layer 1 (0.2) + layer 2": report({s: keep(vc[s], vp[s], tau) for s in vids}, vground, vdur, vfalls),
-        "layer 1 + 2 + 3": report(vb, vground, vdur, vfalls),
+    val_events = {
+        "%s (threshold %.2f)" % (LAYER1, hi_r4): vbase,
+        LAYER1 + " + layer 3": {s: bm.refine(vsig[s], vbase[s]) for s in vids},
+        "layer 1 (0.2) + layer 2": {s: keep(vc[s], vp[s], tau) for s in vids},
+        "layer 1 + 2 + 3": vb,
     }
+    val = {k: report(ev, vground, vdur, vfalls) for k, ev in val_events.items()}
+    json.dump(val_events, open(OUT / "val_events_all.json", "w"))
     rows = [{"stream_id": s, "t_start": c["t_start"], "t_end": c["t_end"], "p_layer2": float(q)}
             for s in vids for c, q in zip(vc[s], vp[s])]
     pd.DataFrame(rows).to_csv(OUT / "val_candidates.csv", index=False)

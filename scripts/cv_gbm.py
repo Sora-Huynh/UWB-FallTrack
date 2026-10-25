@@ -4,6 +4,7 @@
     python scripts/cv_gbm.py importance R4           # permutation importance with the settings of a run
     python scripts/cv_gbm.py final R7                # train on all 13 streams, score validation once
     python scripts/cv_gbm.py run R4 --seed 1         # same run with another LightGBM seed -> cv/R4_s1
+    python scripts/cv_gbm.py final R4 --seed 1       # final model of that seed (threshold from cv/R4_s1)
 
 Feature cache: ``experiments/gbm_features_v2`` (written by ``scripts/train_gbm.py --features v2``);
 runs listed in ``FEATURE_DIRS`` use another cache (R8: v3 = v2 + posture curves, ``scripts/build_posture.py``).
@@ -130,18 +131,21 @@ def cmd_importance(name: str) -> None:
     print(imp.head(10).to_string(index=False))
 
 
-def cmd_final(name: str) -> None:
-    """Train ``name``'s configuration on all 13 streams and score the 5 validation streams once."""
+def cmd_final(name: str, seed: int = 0) -> None:
+    """Train ``name``'s configuration on all 13 streams and score the 5 validation streams once.
+
+    ``seed`` > 0: LightGBM seed of ``run NAME --seed N``; threshold and outputs in ``cv/NAME_sN``."""
     streams, feat_names = load_train(feat_dir(name))
     pkey, sampling, feat_file = run_spec(name)
-    params = PARAMS[pkey]
+    params = PARAMS[pkey] if seed == 0 else dict(PARAMS[pkey], random_state=2027 + seed)
+    run_dir = OUT / (name + (f"_s{seed}" if seed else ""))
     cols = slice(None) if feat_file is None else [feat_names.index(f) for f in json.loads(Path(feat_file).read_text())]
     rows = [training_rows(s, sampling) for s in streams]
     X = np.concatenate([s.X[r[0]][:, cols] for s, r in zip(streams, rows)])
     y = np.concatenate([r[1] for r in rows])
     kind = np.concatenate([r[2] for r in rows])
     model = lgb.LGBMClassifier(**params).fit(X, y, sample_weight=sample_weights(y, kind, sampling))
-    hi = json.loads((OUT / name / "summary.json").read_text())["threshold"]      # chosen on training OOF
+    hi = json.loads((run_dir / "summary.json").read_text())["threshold"]      # chosen on training OOF
     vfeat = feat_dir(name)
     probs = {s: model.predict_proba(np.load(vfeat / f"{s}.npy")[:, cols])[:, 1] for s in list_streams("val")}
     ground = ground_truth("val")
@@ -153,7 +157,7 @@ def cmd_final(name: str) -> None:
         if not e.flagged:
             ev = events_from_probs(probs[e.stream_id], hi, 0.5)
             rec.setdefault(e.fall_type, []).append(max([temporal_iou(x["t_start"], x["t_end"], e.t_start, e.t_end) for x in ev] or [0]) >= 0.3)
-    out = OUT / name / "final"
+    out = run_dir / "final"
     out.mkdir(parents=True, exist_ok=True)
     model.booster_.save_model(str(out / "model.txt"))
     np.savez_compressed(out / "val_probs.npz", **probs)
@@ -166,4 +170,4 @@ def cmd_final(name: str) -> None:
 if __name__ == "__main__":
     cmd, args = sys.argv[1], sys.argv[2:]
     OUT.mkdir(parents=True, exist_ok=True)
-    {"run": cmd_run, "importance": lambda a: cmd_importance(a[0]), "final": lambda a: cmd_final(a[0])}[cmd](args)
+    {"run": cmd_run, "importance": lambda a: cmd_importance(a[0]), "final": lambda a: cmd_final(a[0], int(a[a.index("--seed") + 1]) if "--seed" in a else 0)}[cmd](args)
