@@ -1,6 +1,6 @@
 """Compare configurations over several seeds and with a paired bootstrap over training streams.
 
-    python scripts/research/compare_seeds.py
+    python scripts/lightgbm_3layer/research/compare_seeds.py
 
 Reads ``train_cv_events.json`` of the train-only cross-validation runs of ``layer2_cv.py`` (seed 0
 and ``--seed N``). For each configuration: mean F1 over seeds, and spread between seeds. Then a

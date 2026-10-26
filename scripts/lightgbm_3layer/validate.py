@@ -1,11 +1,11 @@
 """Score the exported model on the 5 validation streams.
 
-    python scripts/validate.py [--model-dir saved_models/main]
+    python scripts/lightgbm_3layer/validate.py [--model-dir saved_models/lightgbm_3layer]
 
-Loads the model written by ``scripts/train.py`` (nothing is fitted here), runs it on the cached
+Loads the model written by ``scripts/lightgbm_3layer/train.py`` (nothing is fitted here), runs it on the cached
 features of the validation streams and scores the events with the official evaluator (flagged falls
-ignored, as on the test set). Outputs: ``config.RESULTS_DIR/val_report.json`` and the events as a
-submission file ``config.SUBMISSIONS_DIR/val_main.csv``.
+ignored, as on the test set). Outputs: ``experiments/lightgbm_3layer/val_report.json`` and the events as a
+submission file ``submissions/lightgbm_3layer_val.csv``.
 """
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ import argparse
 import json
 from pathlib import Path
 
-from uwb_falltrack import config as C
+from uwb_falltrack.model_configs import lightgbm_3layer as C
 from uwb_falltrack.io import RATE_HZ, list_streams
-from uwb_falltrack.models import three_layer as T
+from uwb_falltrack.models import lightgbm_3layer as T
 from uwb_falltrack.postprocess import events_from_probs, ground_truth, score, summary
 from uwb_falltrack.submission import Prediction, write_submission
 
@@ -40,7 +40,7 @@ def main() -> None:
     C.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     (C.RESULTS_DIR / "val_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     write_submission([Prediction(s, e["t_start"], e["t_end"], e["score"]) for s in ids for e in events[s]],
-                     C.SUBMISSIONS_DIR / "val_main.csv")
+                     C.DIRS.submission("val"))
     print(f"VALIDATION ({sum(map(len, falls.values()))} evaluated falls)")
     for name, v in report.items():
         T.print_report(name, v)

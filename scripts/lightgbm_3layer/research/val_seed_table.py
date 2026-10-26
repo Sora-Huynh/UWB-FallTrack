@@ -1,6 +1,6 @@
 """Validation F1 of the final models over several seeds: mean +- standard deviation.
 
-    python scripts/research/val_seed_table.py
+    python scripts/lightgbm_3layer/research/val_seed_table.py
 
 For each seed, every layer was trained on the 13 training streams with that seed and its thresholds
 were chosen on that seed's train cross-validation (``cv_gbm.py final --seed``, ``layer2_cv.py

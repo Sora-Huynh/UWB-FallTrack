@@ -1,9 +1,10 @@
-"""Feature caches of every stream (train, val, test), written by ``scripts/run_preprocessing.py``.
+"""Feature caches of every stream (train, val, test), written by ``scripts/lightgbm_3layer/run_preprocessing.py``
+(``C`` = ``uwb_falltrack.model_configs.lightgbm_3layer``).
 
-    config.PROCESSED_DIR     <stream>.npy (6, T, 88) log amplitudes, norm_stats.npz (TRAIN only), params.json
-    config.POSTURE_DIR       <stream>.npy (T, 6) posture-change curves from the raw amplitude
-    config.GBM_FEATURES_DIR  <stream>.npy (T, 142) LightGBM features v3, names.json
-    config.CNN_CURVES_DIR    <stream>.npy (20, T) layer-2 input curves
+    config.PROCESSED_DIR   <stream>.npy (6, T, 88) log amplitudes, norm_stats.npz (TRAIN only), params.json
+    C.POSTURE_DIR          <stream>.npy (T, 6) posture-change curves from the raw amplitude
+    C.GBM_FEATURES_DIR     <stream>.npy (T, 142) LightGBM features v3, names.json
+    C.CNN_CURVES_DIR       <stream>.npy (20, T) layer-2 input curves
 
 Every stream is computed on its own; only the normalisation statistics are fitted, on train.
 """
@@ -13,7 +14,8 @@ import json
 
 import numpy as np
 
-from uwb_falltrack.config import CNN_CURVES_DIR, GBM_FEATURES_DIR, POSTURE_DIR, PROCESSED_DIR
+from uwb_falltrack.config import PROCESSED_DIR
+from uwb_falltrack.model_configs.lightgbm_3layer import CNN_CURVES_DIR, GBM_FEATURES_DIR, POSTURE_DIR
 from uwb_falltrack.features.gbm_features import stream_features
 from uwb_falltrack.features.posture import amplitude, names as posture_names, posture_curves
 from uwb_falltrack.models.layer2_cnn import stream_curves

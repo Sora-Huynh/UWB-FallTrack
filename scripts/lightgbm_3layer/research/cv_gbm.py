@@ -1,14 +1,14 @@
 """Cross-validation experiments for the LightGBM detector (13 training streams, leave one stream out).
 
-    python scripts/research/cv_gbm.py run R1 R2 ...          # cross-validate configurations (see RUNS)
-    python scripts/research/cv_gbm.py importance R4           # permutation importance with the settings of a run
-    python scripts/research/cv_gbm.py final R7                # train on all 13 streams, score validation once
-    python scripts/research/cv_gbm.py run R4 --seed 1         # same run with another LightGBM seed -> cv/R4_s1
-    python scripts/research/cv_gbm.py final R4 --seed 1       # final model of that seed (threshold from cv/R4_s1)
+    python scripts/lightgbm_3layer/research/cv_gbm.py run R1 R2 ...          # cross-validate configurations (see RUNS)
+    python scripts/lightgbm_3layer/research/cv_gbm.py importance R4           # permutation importance with the settings of a run
+    python scripts/lightgbm_3layer/research/cv_gbm.py final R7                # train on all 13 streams, score validation once
+    python scripts/lightgbm_3layer/research/cv_gbm.py run R4 --seed 1         # same run with another LightGBM seed -> cv/R4_s1
+    python scripts/lightgbm_3layer/research/cv_gbm.py final R4 --seed 1       # final model of that seed (threshold from cv/R4_s1)
 
-Features: the cache of ``scripts/run_preprocessing.py`` (``uwb_falltrack.features.store``), v2 columns;
+Features: the cache of ``scripts/lightgbm_3layer/run_preprocessing.py`` (``uwb_falltrack.features.store``), v2 columns;
 runs listed in ``FEATURE_VERSIONS`` use all of v3 (R8: v2 + posture curves). R8 is the layer 1 of the
-chosen model (``scripts/train.py``).
+chosen model (``scripts/lightgbm_3layer/train.py``).
 Results: ``experiments/cv/<run>/``. The validation streams are only read by ``final``, which uses the
 threshold chosen on the pooled out-of-fold training predictions.
 """
@@ -24,7 +24,8 @@ import numpy as np
 import pandas as pd
 
 from uwb_falltrack.analysis import frame_groups
-from uwb_falltrack.config import EXPERIMENTS_DIR, LAYER1_PARAMS, SEED
+from uwb_falltrack.config import EXPERIMENTS_DIR
+from uwb_falltrack.model_configs.lightgbm_3layer import LAYER1_PARAMS, SEED
 from uwb_falltrack.features import store
 from uwb_falltrack.models.gbm_cv import Sampling, TrainStream, cluster_features, permutation_importance_ap, run_cv, sample_weights, training_rows
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events

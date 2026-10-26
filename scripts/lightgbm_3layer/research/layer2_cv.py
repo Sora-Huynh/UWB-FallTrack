@@ -3,20 +3,20 @@
 Chosen configuration (changed 2026-10-23): three layers, R8 + posture curves, candidates kept by the
 MEAN of the layer-1 peak probability and the layer-2 probability:
 
-    python scripts/research/layer2_cv.py --layer1 R8 --posture                              # layer-2 CNNs
-    python scripts/research/layer2_cv.py --layer1 R8 --posture --reuse-layer2 --score mean  # chosen
+    python scripts/lightgbm_3layer/research/layer2_cv.py --layer1 R8 --posture                              # layer-2 CNNs
+    python scripts/lightgbm_3layer/research/layer2_cv.py --layer1 R8 --posture --reuse-layer2 --score mean  # chosen
 
-The chosen configuration is trained and exported by ``scripts/train.py`` (settings in
+The chosen configuration is trained and exported by ``scripts/lightgbm_3layer/train.py`` (settings in
 ``uwb_falltrack.config``, code shared through ``uwb_falltrack.models.three_layer``); this script keeps
 the research options below.
 
 This choice CONSULTED VALIDATION. On train cross-validation (3 seeds) it is level with keeping by the
 layer-2 probability alone (0.921 vs 0.920); it was preferred because it was also the best of all
-configurations on validation (0.877 vs 0.849, ``scripts/research/val_table.py``). Its validation score is
+configurations on validation (0.877 vs 0.849, ``scripts/lightgbm_3layer/research/val_table.py``). Its validation score is
 therefore optimistic and no longer an independent check. Earlier choice (train CV only): the same
 without ``--score mean``. Backup: R8 + layer 3 without layer 2 (the "R8 + layer 3" row).
 
-    python scripts/research/layer2_cv.py [--layer1 RUN] [--posture] [--reuse-layer2] [--chute04-boost K] [--seed N] [--train-only]
+    python scripts/lightgbm_3layer/research/layer2_cv.py [--layer1 RUN] [--posture] [--reuse-layer2] [--chute04-boost K] [--seed N] [--train-only]
 
 ``--seed N`` (N >= 1) repeats the run with other random seeds: layer-1 probabilities from
 ``experiments/cv/RUN_sN`` (``cv_gbm.py run RUN --seed N``), other CNN and layer-3 seeds, results in
@@ -81,15 +81,16 @@ import pandas as pd
 import torch
 
 from abc2027.evaluate import temporal_iou
-from uwb_falltrack import config as C
+from uwb_falltrack import config
+from uwb_falltrack.model_configs import lightgbm_3layer as C
 from uwb_falltrack.features import store
 from uwb_falltrack.io import RATE_HZ, list_streams
-from uwb_falltrack.models import three_layer as T
+from uwb_falltrack.models import lightgbm_3layer as T
 from uwb_falltrack.models.boundary_model import training_samples
 from uwb_falltrack.models.layer2_cnn import CNN, Normaliser, Sample, StreamInput
 from uwb_falltrack.postprocess import choose_plateau, events_from_probs, ground_truth, score, summary
 
-EXP = C.EXPERIMENTS_DIR
+EXP = config.EXPERIMENTS_DIR
 LAYER1 = sys.argv[sys.argv.index("--layer1") + 1] if "--layer1" in sys.argv else "R4"
 POSTURE = "--posture" in sys.argv
 SEED = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 0

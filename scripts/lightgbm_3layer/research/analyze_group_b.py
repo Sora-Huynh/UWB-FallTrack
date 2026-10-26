@@ -1,6 +1,6 @@
 """Feature group B on TRAIN only: which curve marks the true fall edges best?
 
-    python scripts/research/analyze_group_b.py
+    python scripts/lightgbm_3layer/research/analyze_group_b.py
 
 For every evaluated training fall, each curve proposes a start (or end) inside +-2 s of the true
 edge, with a simple rule (below); the error proposal - truth is collected. The +-2 s window is

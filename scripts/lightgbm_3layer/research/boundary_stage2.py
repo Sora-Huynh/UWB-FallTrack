@@ -1,6 +1,6 @@
 """Stage 2 boundary regression on top of the R4 detector.
 
-    python scripts/research/boundary_stage2.py
+    python scripts/lightgbm_3layer/research/boundary_stage2.py
 
 1. Cross-validation on the 13 training streams (leave one stream out): stage-2 regressors are
    trained on the other 12 streams (their out-of-fold stage-1 detections plus jittered true falls)
@@ -19,7 +19,8 @@ import json
 import numpy as np
 import pandas as pd
 
-from uwb_falltrack.config import EXPERIMENTS_DIR, SEED
+from uwb_falltrack.config import EXPERIMENTS_DIR
+from uwb_falltrack.model_configs.lightgbm_3layer import SEED
 from uwb_falltrack.features import store
 from uwb_falltrack.models.boundary_model import BoundaryModel, Signals, training_samples
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events

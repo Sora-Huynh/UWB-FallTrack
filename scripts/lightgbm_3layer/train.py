@@ -1,9 +1,9 @@
 """Train the chosen three-layer model on the 13 training streams and export it.
 
-    python scripts/run_preprocessing.py     # once, before training
-    python scripts/train.py                 # about 40 minutes on CPU
+    python scripts/lightgbm_3layer/run_preprocessing.py     # once, before training
+    python scripts/lightgbm_3layer/train.py                 # about 40 minutes on CPU
 
-The validation streams are not read here (``scripts/validate.py`` scores the exported model).
+The validation streams are not read here (``scripts/lightgbm_3layer/validate.py`` scores the exported model).
 Settings: ``uwb_falltrack.config``; model: ``uwb_falltrack.models.three_layer``.
 
 1. Layer 1 (LightGBM): leave-one-stream-out cross-validation on the 13 training streams gives
@@ -12,7 +12,7 @@ Settings: ``uwb_falltrack.config``; model: ``uwb_falltrack.models.three_layer``.
 2. Layers 2 and 3 are trained on the out-of-fold layer-1 output (what they will see on new
    streams). Cross-validation on train (leave one stream out) gives the keep threshold of layer 2;
    then the CNNs and the boundary regressors are trained on all 13 streams.
-3. Export to ``config.MODEL_DIR``; train-CV reports go to ``config.RESULTS_DIR``.
+3. Export to ``saved_models/lightgbm_3layer/``; train-CV reports go to ``experiments/lightgbm_3layer/``.
 """
 from __future__ import annotations
 
@@ -24,11 +24,11 @@ import numpy as np
 import pandas as pd
 import torch
 
-from uwb_falltrack import config as C
+from uwb_falltrack.model_configs import lightgbm_3layer as C
 from uwb_falltrack.analysis import frame_groups
 from uwb_falltrack.features import store
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events
-from uwb_falltrack.models import three_layer as T
+from uwb_falltrack.models import lightgbm_3layer as T
 from uwb_falltrack.models.boundary_model import training_samples
 from uwb_falltrack.models.gbm_cv import Sampling, TrainStream, run_cv, sample_weights, training_rows
 from uwb_falltrack.models.layer2_cnn import Normaliser

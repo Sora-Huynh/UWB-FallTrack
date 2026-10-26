@@ -4,7 +4,7 @@ The command in the challenge README passes ``--streams streams``, which scores t
 and val together and counts every train fall as missed. This wrapper scores only the
 requested split and applies ``--ignore-flagged`` by default, as on the official test.
 
-    python scripts/evaluate.py --pred submissions/val_main.csv
+    python scripts/evaluate.py --pred submissions/lightgbm_3layer_val.csv
 """
 
 from __future__ import annotations

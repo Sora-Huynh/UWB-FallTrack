@@ -1,6 +1,6 @@
 """Feature group A on TRAIN only: does it separate falls (especially Chute04) from hard negatives?
 
-    python scripts/research/analyze_group_a.py
+    python scripts/lightgbm_3layer/research/analyze_group_a.py
 
 Anchors are the layer-1 R4 out-of-fold candidates at a very low threshold (0.03), i.e. what layer 2
 sees. Positives: candidates matching an evaluated fall (tIoU >= 0.1), by fall type. Negatives:

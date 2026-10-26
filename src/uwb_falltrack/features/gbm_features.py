@@ -19,7 +19,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
 
-from uwb_falltrack.config import LOG_EPS
+from uwb_falltrack.preprocess import LOG_EPS
 from uwb_falltrack.features.posture import names as posture_names
 from uwb_falltrack.io import RATE_HZ
 

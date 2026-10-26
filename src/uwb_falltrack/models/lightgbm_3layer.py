@@ -14,8 +14,9 @@ Negatives besides the candidates: layer-1 candidates at the very low threshold `
 ``N_MOTION`` intervals per stream centred on strong motion (top 10 % of the 0.5 s difference energy:
 activities, joins) and ``N_RANDOM`` random intervals, all at least ``NEG_MARGIN_S`` from any fall.
 
-Training (``scripts/train.py``) and the research script ``scripts/research/layer2_cv.py`` share the
-functions below; ``ThreeLayerModel`` is the exported model (``config.MODEL_DIR``).
+Training (``scripts/lightgbm_3layer/train.py``) and the research script
+``scripts/lightgbm_3layer/research/layer2_cv.py`` share the functions below; ``ThreeLayerModel`` is the
+exported model (``MODEL_DIR``). Settings: ``uwb_falltrack.model_configs.lightgbm_3layer``.
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ import numpy as np
 import torch
 
 from abc2027.evaluate import temporal_iou
-from uwb_falltrack import config as C
+from uwb_falltrack.model_configs import lightgbm_3layer as C
 from uwb_falltrack.features import store
 from uwb_falltrack.io import RATE_HZ, load_events
 from uwb_falltrack.models.boundary_model import BoundaryModel, Signals

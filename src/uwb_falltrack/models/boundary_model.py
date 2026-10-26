@@ -24,7 +24,7 @@ import lightgbm as lgb
 import numpy as np
 from scipy.ndimage import uniform_filter1d
 
-from uwb_falltrack.config import L3_PARAMS
+from uwb_falltrack.model_configs.lightgbm_3layer import L3_PARAMS
 from uwb_falltrack.io import RATE_HZ
 
 WIN_S = 2.0

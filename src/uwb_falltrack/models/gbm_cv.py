@@ -20,7 +20,7 @@ from scipy.ndimage import maximum_filter1d
 from sklearn.metrics import average_precision_score
 
 from uwb_falltrack.analysis import GROUPS
-from uwb_falltrack.config import FLAG_MARGIN_S, LO_RATIO, THRESHOLD_GRID
+from uwb_falltrack.model_configs.lightgbm_3layer import FLAG_MARGIN_S, THRESHOLD_GRID
 from uwb_falltrack.io import RATE_HZ
 from uwb_falltrack.postprocess import choose_plateau, events_from_probs, score, summary, sweep
 
@@ -91,7 +91,7 @@ class CVResult:
 
 
 def run_cv(streams: list[TrainStream], params: dict, sampling: Sampling, features: list[int] | None = None,
-           ground: list[dict] | None = None, events=None, lo_ratio: float = LO_RATIO, verbose: bool = True) -> CVResult:
+           ground: list[dict] | None = None, events=None, lo_ratio: float = 0.5, verbose: bool = True) -> CVResult:
     """Leave-one-stream-out; ``features`` selects columns; ``events`` (FallEvent list) for recall by type."""
     cols = slice(None) if features is None else np.asarray(features)
     rows = [training_rows(s, sampling) for s in streams]

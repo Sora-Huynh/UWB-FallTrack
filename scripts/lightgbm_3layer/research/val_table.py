@@ -1,6 +1,6 @@
 """One table with the validation scores of every model tried (for information, not for choosing).
 
-    python scripts/research/val_table.py
+    python scripts/lightgbm_3layer/research/val_table.py
 
 Reads the result files of ``cv_gbm.py final``, ``boundary_stage2.py`` and ``layer2_cv.py`` and
 writes ``experiments/val_all_models.csv``. Configurations were chosen on train cross-validation;

@@ -1,6 +1,6 @@
 """Boundary curves (feature group B) for every stream: ``experiments/edge_curves/<stream>.npy``.
 
-    python scripts/research/build_edge_curves.py
+    python scripts/lightgbm_3layer/research/build_edge_curves.py
 
 Each stream is computed on its own from its cached features (the normalisation statistics come
 from train); nothing is fitted, so validation streams can be included.

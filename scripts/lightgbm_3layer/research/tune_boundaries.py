@@ -1,6 +1,6 @@
 """Compare ways of placing fall boundaries on the R4 model.
 
-    python scripts/research/tune_boundaries.py
+    python scripts/lightgbm_3layer/research/tune_boundaries.py
 
 Each method and its parameters are tuned on the pooled out-of-fold predictions of the 13 training
 streams (``experiments/cv/R4/oof_probs.npz``, 186 evaluated falls). The best method is then applied

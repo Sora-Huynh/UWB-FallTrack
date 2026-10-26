@@ -33,62 +33,52 @@ The challenge rules forbid using the original LIARA recordings; ask the organise
 
 ```
 UWB-FallTrack/
-├── src/uwb_falltrack/          # Python package (pip install -e .)
-│   ├── config.py               # ALL paths and settings of the chosen model: edit here, not in scripts
-│   ├── io.py                   # read streams (.h5) and fall annotations
-│   ├── preprocess.py           # repeated frames, background removal, I/Q amplitude, range crop, log
-│   ├── features/               # gbm_features.py (LightGBM features), posture.py, edge_curves.py,
-│   │                           # store.py (read/write the feature caches in data/features/)
-│   ├── models/                 # gbm_cv.py (layer 1), layer2_cnn.py, boundary_model.py (layer 3),
-│   │                           # three_layer.py (the chosen detector: train/save/load/detect), boundaries.py
-│   ├── postprocess.py          # probabilities -> events (hysteresis), official scoring
-│   ├── windows.py, submission.py
-│   └── analysis*.py            # confusion analysis (notebooks/confusion_analysis)
-├── scripts/
-│   ├── run_preprocessing.py    # 1. raw streams -> data/processed + data/features (train, val, test)
-│   ├── train.py                # 2. train on the 13 train streams -> saved_models/main/
-│   ├── validate.py             # 3. load saved_models/main/ -> score the 5 val streams
-│   ├── predict.py              # 4. load saved_models/main/ -> submissions/test_main.csv
-│   ├── evaluate.py             # score any submission CSV on one split
-│   └── research/               # experiments behind the choices (cv_gbm, layer2_cv, seeds, tables, ...)
-├── saved_models/main/          # exported model (tracked): layer1_lgbm.txt, layer2_cnn.pt, layer2_norm.npz,
-│                               # layer3_start.txt, layer3_end.txt, model.json (thresholds, feature names)
-├── data/                       # not tracked
-│   ├── raw/abc2027_uwb_train_v1/   # streams/{train,val}, streams_events.csv, streams_composition.csv, src/ (abc2027)
-│   ├── raw/abc2027_uwb_test_v1/    # streams/test
-│   ├── processed/              # <stream>.npy (6, T, 88), norm_stats.npz (train only), params.json
-│   ├── features/               # gbm/ (T, 142) + names.json, posture/ (T, 6), cnn_curves/ (20, T)
-│   └── interim/                # caches of the confusion analysis (notebooks 02-03)
-├── experiments/                # research outputs, not tracked; main/ = train CV and val reports of the chosen model
-├── submissions/                # val_main.csv, test_main.csv
-├── notebooks/                  # data_preprocessing/, confusion_analysis/, modeling/model_report.ipynb
-├── report/  docs/              # internal write-ups
-└── tests/                      # pytest
+├── src/uwb_falltrack/              # Python package (pip install -e .)
+│   ├── config.py                   # shared paths (data, protocol, outputs); read them from here, not from __file__
+│   ├── model_configs/<name>.py     # settings of ONE model, created on that model's branch
+│   ├── io.py                       # streams (.h5) and fall annotations
+│   ├── preprocess.py               # repeated frames, background removal, I/Q amplitude, range crop, log
+│   ├── modeling.py                 # shared protocol: folds, labels, fold normalisation, caches
+│   ├── windows.py, postprocess.py, submission.py
+│   ├── models/<name>.py            # model code, one module (or package) per model
+│   └── analysis*.py                # confusion analysis (notebooks/confusion_analysis)
+├── configs/modeling/               # shared protocol: protocol.yaml, splits.json
+├── scripts/                        # preprocess.py, prepare_modeling.py, check_modeling_protocol.py, evaluate.py
+│   └── <name>/                     # a model's own entry points (train, validate, predict, research)
+├── docs/                           # modeling_protocol.md, model_development_plan.md, models/<name>.md
+├── notebooks/                      # data_preprocessing/, confusion_analysis/, one folder per later stage
+├── report/                         # internal write-ups
+├── tests/                          # pytest
+├── data/                           # not tracked
+│   ├── raw/abc2027_uwb_train_v1/   #   streams/{train,val}, streams_events.csv, streams_composition.csv, src/ (abc2027)
+│   ├── raw/abc2027_uwb_test_v1/    #   streams/test
+│   ├── processed/                  #   (6, T, 88) unscaled log amplitudes per stream
+│   ├── features/<name>/            #   model-specific feature caches
+│   └── interim/                    #   caches of the confusion analysis
+├── saved_models/<name>/            # exported model of each model (tracked when small)
+├── experiments/<name>/             # runs, logs and reports (not tracked)
+└── submissions/<name>_<split>.csv  # submission files
 ```
 
-Paths and settings live in `src/uwb_falltrack/config.py`; scripts and notebooks import them (`from uwb_falltrack import config`). `UWB_DATA_ROOT` and `UWB_TEST_ROOT` move the raw data elsewhere.
+**Config.** Shared settings live in two places: paths in `src/uwb_falltrack/config.py` (`UWB_DATA_ROOT` and `UWB_TEST_ROOT` move the raw data), and the protocol (seed, folds, channels, windows, labels, post-processing) in `configs/modeling/`. Preprocessing settings stay in `preprocess.py`, because cached features are checked against a hash of that file.
 
-## Pipeline
+**One model per branch.** Each model gets a short `<name>` (e.g. `lightgbm_3layer`, `gru`, `transformer`, `linear_svm`) and only *adds* files named after it: `model_configs/<name>.py` for its settings, `models/<name>.py` for its code, `scripts/<name>/` for its commands, `docs/models/<name>.md` for how to run it and its results. Outputs go to `config.model_dirs("<name>")` (`saved_models/<name>/`, `experiments/<name>/`, `data/features/<name>/`, `submissions/<name>_test.csv`). Shared files (`config.py`, `configs/modeling/`, `modeling.py`, this README) change only through their own PR, so model branches merge into `develop` without conflicts.
+
+## LightGBM three-layer model (this branch)
+
+The chosen model of this branch is documented in [docs/models/lightgbm_3layer.md](docs/models/lightgbm_3layer.md): settings in `src/uwb_falltrack/model_configs/lightgbm_3layer.py`, commands in `scripts/lightgbm_3layer/`, exported model in `saved_models/lightgbm_3layer/`.
 
 ```bash
-python scripts/run_preprocessing.py   # slow the first time; streams already cached are skipped
-python scripts/train.py               # ~40 min on CPU; writes saved_models/main/
-python scripts/validate.py            # val scores of the saved model -> experiments/main/val_report.json
-python scripts/predict.py             # test submission -> submissions/test_main.csv
+python scripts/lightgbm_3layer/run_preprocessing.py
+python scripts/lightgbm_3layer/train.py
+python scripts/lightgbm_3layer/validate.py
+python scripts/lightgbm_3layer/predict.py
 ```
-
-**1. Preprocessing** (`run_preprocessing.py`). Per stream: repeated-frame interpolation, then frame difference and EMA residual (τ = 1 s), I/Q amplitude, range bins 4–179 averaged in pairs, `log(x + 1e-7)`; channels `diff_r0..r2, ema_r0..r2` -> `data/processed/<stream>.npy` `(6, T, 88)`. Per-channel normalisation statistics are fitted on train only (`norm_stats.npz`). Then the model features: posture-change curves from the raw amplitude, 142 LightGBM features per frame (v3) and the 20 layer-2 curves -> `data/features/`. Nothing else is fitted, so val and test are processed like train.
-
-**2. Training** (`train.py`, 13 train streams only). Layer 1 LightGBM (run R8): leave-one-stream-out CV gives out-of-fold probabilities and its threshold, then the final model on all 13 streams. Layers 2 (3 CNNs) and 3 (boundary regressors) are trained on the out-of-fold layer-1 output; their CV chooses the keep threshold (mean of layer-1 peak and layer-2 probability), then they are trained on all 13 streams. Everything is saved to `saved_models/main/`. The committed `saved_models/main/` is the original run (CNNs of `experiments/layer2_R8_posture`, keep threshold 0.75; see `model.json`). CNN training on CPU is not bit-reproducible, so rerunning `train.py` gives a close but not identical model (one rerun: keep threshold 0.80, same val F1 0.877, 81 of the 82 test events).
-
-**3. Validation** (`validate.py`). Loads the saved model, nothing is refitted, and scores the 5 val streams with the official evaluator, flagged falls ignored. Note: the keep rule (`KEEP_SCORE = "mean"`) was chosen after looking at validation, so the val score is optimistic (see `scripts/research/layer2_cv.py`).
-
-**4. Test** (`predict.py`). Same model on `data/raw/abc2027_uwb_test_v1`; the CSV is checked with the official validator.
 
 ## Evaluate
 
 ```bash
-python scripts/evaluate.py --pred submissions/val_main.csv
+python scripts/evaluate.py --pred submissions/lightgbm_3layer_val.csv
 ```
 
 Scores only the chosen split (`--split val` by default) with low-quality and `needs_review` falls ignored, as on the official test. The command in the challenge README scores train and val together and under-reports validation scores.
@@ -144,7 +134,7 @@ Run `python -m uwb_falltrack.analysis_scores`, then open [notebook 01](notebooks
 | Preprocessing: I/Q amplitude, range pooling, log + normalisation, cached features | done |
 | Confusion analysis: groups and energy-based confusion (steps 00–01) | implemented; review pending; later steps in progress |
 | Energy-score post-processing and internal event-level evaluation | implemented in confusion analysis |
-| Three-layer model: training, export, validation, test prediction | done (`scripts/train.py`, `validate.py`, `predict.py`) |
+| Three-layer model: training, export, validation, test prediction | done (`scripts/lightgbm_3layer/train.py`, `validate.py`, `predict.py`) |
 
 ## Citation
 
