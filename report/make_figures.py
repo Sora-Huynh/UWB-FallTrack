@@ -22,6 +22,7 @@ import sys
 
 from sklearn.metrics import roc_auc_score
 
+from uwb_falltrack.config import PROCESSED_DIR
 from uwb_falltrack.io import DATA_ROOT, RATE_HZ, frame_labels, list_streams, load_events, load_stream
 from uwb_falltrack.preprocess import (
     LOG_EPS, RANGE_KEEP, crop_range, fill_repeated_frames, find_repeated_frames, frame_difference,
@@ -29,7 +30,7 @@ from uwb_falltrack.preprocess import (
 )
 
 OUT = Path(__file__).resolve().parent / "figures"
-PROCESSED = Path(__file__).resolve().parents[1] / "data" / "processed"
+PROCESSED = PROCESSED_DIR
 N = 184
 plt.rcParams.update({"font.size": 7.5, "axes.titlesize": 7.5, "legend.fontsize": 6.5, "axes.grid": True, "grid.alpha": 0.3, "savefig.bbox": "tight"})
 

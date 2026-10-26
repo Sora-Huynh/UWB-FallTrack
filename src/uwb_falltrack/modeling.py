@@ -19,15 +19,16 @@ import h5py
 import numpy as np
 import yaml
 
+from uwb_falltrack.config import PROCESSED_DIR, PROTOCOL_DIR, ROOT
 from uwb_falltrack.io import DATA_ROOT, RATE_HZ, load_stream, stream_path
 from uwb_falltrack.preprocess import (
     CHANNEL_NAMES, LOG_EPS, RANGE_KEEP, RunningStats, preprocess_stream,
 )
 from uwb_falltrack.windows import StreamData
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-CONFIG_DIR = REPO_ROOT / "configs" / "modeling"
-DEFAULT_PROCESSED_DIR = REPO_ROOT / "data" / "processed"
+REPO_ROOT = ROOT
+CONFIG_DIR = PROTOCOL_DIR
+DEFAULT_PROCESSED_DIR = PROCESSED_DIR
 TRAIN_STREAM_IDS = tuple(f"train_{i:02d}" for i in range(13))
 CACHE_KIND = "log_amplitude_unscaled"
 N_FEATURE_BINS = 88

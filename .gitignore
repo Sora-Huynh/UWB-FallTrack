@@ -228,3 +228,6 @@ experiments/
 
 # Personal work log (kept local)
 NOTES.md
+
+# Exported models in saved_models/<name>/ (a few MB) are tracked
+!saved_models/**/*.pt
