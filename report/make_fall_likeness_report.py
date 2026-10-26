@@ -310,6 +310,7 @@ def make_sections(summary, folds, metrics, alarms, figures, ratio_stats, arrays)
                      number=number, scientific=scientific, label=label, reuse_audit=_recording_reuse)
 
 
+from uwb_falltrack.config import EXPERIMENTS_DIR
 from fall_likeness_render import render_markdown, render_pdf, render_latex
 
 
@@ -345,7 +346,7 @@ def build_report(out_dir: Path, report_dir: Path = REPO_ROOT / "report") -> dict
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", type=Path, default=REPO_ROOT / "experiments" / "fall_likeness_train_only")
+    parser.add_argument("--out", type=Path, default=EXPERIMENTS_DIR / "fall_likeness_train_only")
     args = parser.parse_args()
     print(json.dumps(build_report(args.out), ensure_ascii=True, indent=2))
     return 0

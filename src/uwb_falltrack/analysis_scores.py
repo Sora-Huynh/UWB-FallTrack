@@ -31,6 +31,7 @@ import numpy as np
 from scipy.ndimage import uniform_filter1d
 from sklearn.metrics import roc_auc_score
 
+from uwb_falltrack.config import EXPERIMENTS_DIR
 from uwb_falltrack.io import DATA_ROOT, RATE_HZ, FallEvent, frame_labels, list_streams, stream_path
 from uwb_falltrack.preprocess import fill_repeated_frames
 import uwb_falltrack.preprocess as preprocessing
@@ -44,7 +45,7 @@ CONFIG = {
     "ignore_margin_s": 2.0, "sample_seed": 2027,
 }
 TRAIN_STREAM_IDS = tuple(f"train_{i:02d}" for i in range(13))
-DEFAULT_OUT = Path("experiments/fall_likeness_train_only")
+DEFAULT_OUT = EXPERIMENTS_DIR / "fall_likeness_train_only"
 
 
 def _require_train_id(stream_id: str) -> None:
@@ -410,7 +411,7 @@ def evaluate_loso(streams: dict, folds: dict, ground: list[dict], group_names: l
 def run_analysis(root: Path = DATA_ROOT, out_dir: Path = DEFAULT_OUT, force: bool = False) -> dict:
     """Run all 13 TRAIN folds. Never read validation HDF5 or any legacy cache."""
     root, out_dir = Path(root).resolve(), Path(out_dir).resolve()
-    legacy_out = Path(__file__).resolve().parents[2] / "experiments" / "fall_likeness"
+    legacy_out = EXPERIMENTS_DIR / "fall_likeness"
     if out_dir == legacy_out.resolve():
         raise ValueError("Use a fresh TRAIN-only output directory, not the legacy train+validation output")
     ids = list_streams("train", root)

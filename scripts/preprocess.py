@@ -18,17 +18,17 @@ from pathlib import Path
 
 import numpy as np
 
+from uwb_falltrack.config import PROCESSED_DIR
 from uwb_falltrack.io import list_streams, load_stream
 from uwb_falltrack.preprocess import (
     CHANNEL_NAMES, LOG_EPS, RANGE_KEEP, RunningStats, preprocess_stream,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--out", type=Path, default=REPO_ROOT / "data" / "processed")
+    parser.add_argument("--out", type=Path, default=PROCESSED_DIR)
     parser.add_argument("--tau", type=float, default=1.0, help="EMA time constant in seconds")
     parser.add_argument("--pool", type=int, default=2, help="range bins averaged together")
     parser.add_argument("--overwrite", action="store_true", help="recompute streams already on disk")

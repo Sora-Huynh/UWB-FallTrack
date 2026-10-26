@@ -3,24 +3,18 @@
 from __future__ import annotations
 
 import csv
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
 import h5py
 import numpy as np
 
+from uwb_falltrack.config import DATA_ROOT  # noqa: F401  (re-exported; UWB_DATA_ROOT overrides it)
+
 RATE_HZ = 50
 N_RADARS = 3
 N_BINS = 368
 
-# The challenge package is unpacked under data/raw; UWB_DATA_ROOT overrides it.
-DATA_ROOT = Path(
-    os.environ.get(
-        "UWB_DATA_ROOT",
-        Path(__file__).resolve().parents[2] / "data" / "raw" / "abc2027_uwb_train_v1",
-    )
-)
 
 
 @dataclass(frozen=True)

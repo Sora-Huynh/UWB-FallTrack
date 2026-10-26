@@ -32,6 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from uwb_falltrack.config import INTERIM_DIR, PROCESSED_DIR  # noqa: E402
 from uwb_falltrack.preprocess import frame_difference, load_features, remove_background_ema  # noqa: E402
 
 RATE = 50
@@ -367,8 +368,8 @@ def build_report(src: Path, processed: Path, report_dir: Path = REPO_ROOT / "rep
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--src", type=Path, default=REPO_ROOT / "data" / "interim" / "joins_visual")
-    parser.add_argument("--processed", type=Path, default=REPO_ROOT / "data" / "processed")
+    parser.add_argument("--src", type=Path, default=INTERIM_DIR / "joins_visual")
+    parser.add_argument("--processed", type=Path, default=PROCESSED_DIR)
     parser.add_argument("--pdf", action="store_true", help="also write output/pdf/joins_visual_vi.pdf (not tracked)")
     args = parser.parse_args()
     print(json.dumps(build_report(args.src, args.processed, with_pdf=args.pdf), ensure_ascii=True, indent=2))

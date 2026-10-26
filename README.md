@@ -29,16 +29,40 @@ Download `abc2027_uwb_train_v1.zip` (~8.2 GB, CC BY-NC 4.0) from the challenge w
 
 The challenge rules forbid using the original LIARA recordings; ask the organisers before using `segments/`.
 
-## Layout
+## Project structure
 
 ```
-src/uwb_falltrack/   io.py, preprocess.py, windows.py, models/, postprocess.py, submission.py
-scripts/             train.py, predict.py, evaluate.py
-configs/             one YAML per experiment
-notebooks/           data_preprocessing/ (one notebook per preprocessing step, 05 = summary); later stages get their own folder
-experiments/         checkpoints, logs, reports (not tracked)
-submissions/         submitted CSVs
+UWB-FallTrack/
+├── src/uwb_falltrack/              # Python package (pip install -e .)
+│   ├── config.py                   # shared paths (data, protocol, outputs); read them from here, not from __file__
+│   ├── model_configs/<name>.py     # settings of ONE model, created on that model's branch
+│   ├── io.py                       # streams (.h5) and fall annotations
+│   ├── preprocess.py               # repeated frames, background removal, I/Q amplitude, range crop, log
+│   ├── modeling.py                 # shared protocol: folds, labels, fold normalisation, caches
+│   ├── windows.py, postprocess.py, submission.py
+│   ├── models/<name>.py            # model code, one module (or package) per model
+│   └── analysis*.py                # confusion analysis (notebooks/confusion_analysis)
+├── configs/modeling/               # shared protocol: protocol.yaml, splits.json
+├── scripts/                        # preprocess.py, prepare_modeling.py, check_modeling_protocol.py, evaluate.py
+│   └── <name>/                     # a model's own entry points (train, validate, predict, research)
+├── docs/                           # modeling_protocol.md, model_development_plan.md, models/<name>.md
+├── notebooks/                      # data_preprocessing/, confusion_analysis/, one folder per later stage
+├── report/                         # internal write-ups
+├── tests/                          # pytest
+├── data/                           # not tracked
+│   ├── raw/abc2027_uwb_train_v1/   #   streams/{train,val}, streams_events.csv, streams_composition.csv, src/ (abc2027)
+│   ├── raw/abc2027_uwb_test_v1/    #   streams/test
+│   ├── processed/                  #   (6, T, 88) unscaled log amplitudes per stream
+│   ├── features/<name>/            #   model-specific feature caches
+│   └── interim/                    #   caches of the confusion analysis
+├── saved_models/<name>/            # exported model of each model (tracked when small)
+├── experiments/<name>/             # runs, logs and reports (not tracked)
+└── submissions/<name>_<split>.csv  # submission files
 ```
+
+**Config.** Shared settings live in two places: paths in `src/uwb_falltrack/config.py` (`UWB_DATA_ROOT` and `UWB_TEST_ROOT` move the raw data), and the protocol (seed, folds, channels, windows, labels, post-processing) in `configs/modeling/`. Preprocessing settings stay in `preprocess.py`, because cached features are checked against a hash of that file.
+
+**One model per branch.** Each model gets a short `<name>` (e.g. `lightgbm_3layer`, `gru`, `transformer`, `linear_svm`) and only *adds* files named after it: `model_configs/<name>.py` for its settings, `models/<name>.py` for its code, `scripts/<name>/` for its commands, `docs/models/<name>.md` for how to run it and its results. Outputs go to `config.model_dirs("<name>")` (`saved_models/<name>/`, `experiments/<name>/`, `data/features/<name>/`, `submissions/<name>_test.csv`). Shared files (`config.py`, `configs/modeling/`, `modeling.py`, this README) change only through their own PR, so model branches merge into `develop` without conflicts.
 
 ## Preprocess
 
