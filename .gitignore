@@ -228,3 +228,6 @@ experiments/
 
 # Personal work log (kept local)
 NOTES.md
+
+# Exported model of scripts/train.py (a few MB) is tracked
+!saved_models/**/*.pt

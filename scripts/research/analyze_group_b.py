@@ -1,6 +1,6 @@
 """Feature group B on TRAIN only: which curve marks the true fall edges best?
 
-    python scripts/analyze_group_b.py
+    python scripts/research/analyze_group_b.py
 
 For every evaluated training fall, each curve proposes a start (or end) inside +-2 s of the true
 edge, with a simple rule (below); the error proposal - truth is collected. The +-2 s window is
@@ -18,18 +18,17 @@ Output: ``experiments/edge_curves/group_b_train.csv``. The validation streams ar
 """
 from __future__ import annotations
 
-import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy.ndimage import uniform_filter1d
 
+from uwb_falltrack.config import EXPERIMENTS_DIR
+from uwb_falltrack.features import store
 from uwb_falltrack.features.edge_curves import NAMES
 from uwb_falltrack.io import RATE_HZ, load_events
 
-ROOT = Path(__file__).resolve().parents[1]
-EXP = ROOT / "experiments"
+EXP = EXPERIMENTS_DIR
 R = RATE_HZ
 W = 2 * R
 
@@ -46,7 +45,7 @@ def last(mask: np.ndarray) -> float:
 
 def main() -> None:
     oof = dict(np.load(EXP / "cv" / "R8" / "oof_probs.npz"))
-    names = json.loads((EXP / "gbm_features_v2" / "names.json").read_text())
+    names = store.gbm_names("v2")
     col = names.index("diff_energy_area0.5s")
     rows = []
     cache = {}
@@ -55,7 +54,7 @@ def main() -> None:
             continue
         sid = ev.stream_id
         if sid not in cache:
-            cache[sid] = (uniform_filter1d(oof[sid].astype(float), 25), np.load(EXP / "gbm_features_v2" / f"{sid}.npy", mmap_mode="r")[:, col],
+            cache[sid] = (uniform_filter1d(oof[sid].astype(float), 25), store.gbm(sid, "v2")[:, col],
                           np.load(EXP / "edge_curves" / f"{sid}.npy"))
         p, e, c = cache[sid]
         cur = {k: c[:, i] for i, k in enumerate(NAMES)}

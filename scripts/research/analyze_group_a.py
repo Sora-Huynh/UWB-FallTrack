@@ -1,6 +1,6 @@
 """Feature group A on TRAIN only: does it separate falls (especially Chute04) from hard negatives?
 
-    python scripts/analyze_group_a.py
+    python scripts/research/analyze_group_a.py
 
 Anchors are the layer-1 R4 out-of-fold candidates at a very low threshold (0.03), i.e. what layer 2
 sees. Positives: candidates matching an evaluated fall (tIoU >= 0.1), by fall type. Negatives:
@@ -18,22 +18,20 @@ Output: ``experiments/posture/group_a_train.csv``. The validation streams are no
 """
 from __future__ import annotations
 
-import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from abc2027.evaluate import temporal_iou
 from uwb_falltrack.analysis import GROUPS, frame_groups
+from uwb_falltrack.config import EXPERIMENTS_DIR
+from uwb_falltrack.features import store
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events, load_stream
 from uwb_falltrack.postprocess import events_from_probs
 from uwb_falltrack.features.posture import amplitude
 
-ROOT = Path(__file__).resolve().parents[1]
-FEAT = ROOT / "experiments" / "gbm_features_v2"
-OUT = ROOT / "experiments" / "posture" / "group_a_train.csv"
-NAMES = json.loads((FEAT / "names.json").read_text())
+OUT = EXPERIMENTS_DIR / "posture" / "group_a_train.csv"
+NAMES = store.gbm_names("v2")
 R = RATE_HZ
 
 
@@ -68,7 +66,7 @@ def features(amp: np.ndarray, e: np.ndarray, p: np.ndarray, a: float, b: float) 
 
 
 def main() -> None:
-    oof = dict(np.load(ROOT / "experiments" / "cv" / "R4" / "oof_probs.npz"))
+    oof = dict(np.load(EXPERIMENTS_DIR / "cv" / "R4" / "oof_probs.npz"))
     falls, flag = {}, {}
     for ev in load_events("train"):
         (flag if ev.flagged else falls).setdefault(ev.stream_id, []).append(ev)
@@ -77,7 +75,7 @@ def main() -> None:
         cir, _ = load_stream(sid)
         amp = amplitude(cir)
         del cir
-        x = np.load(FEAT / f"{sid}.npy", mmap_mode="r")
+        x = store.gbm(sid, "v2")
         e = np.asarray(x[:, NAMES.index("diff_energy_area0.5s")])
         amb = np.asarray(x[:, NAMES.index("diff_act_after_minus_before")])
         g = frame_groups(sid)

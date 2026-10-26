@@ -15,11 +15,9 @@ import pandas as pd
 from scipy.ndimage import uniform_filter1d
 
 from abc2027.evaluate import evaluate
+from uwb_falltrack.config import LO_RATIO, MERGE_GAP_S, MIN_LEN_S, SMOOTH_FRAMES
 from uwb_falltrack.io import DATA_ROOT, RATE_HZ, load_events
 
-SMOOTH_FRAMES = 25
-MERGE_GAP_S = 0.8
-MIN_LEN_S = 0.6
 
 
 def _runs(mask: np.ndarray) -> list[list[int]]:
@@ -27,7 +25,7 @@ def _runs(mask: np.ndarray) -> list[list[int]]:
     return [[a, b] for a, b in zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1))]
 
 
-def events_from_probs(prob: np.ndarray, hi: float, lo_ratio: float = 0.5, smooth: int = SMOOTH_FRAMES,
+def events_from_probs(prob: np.ndarray, hi: float, lo_ratio: float = LO_RATIO, smooth: int = SMOOTH_FRAMES,
                       merge_gap_s: float = MERGE_GAP_S, min_len_s: float = MIN_LEN_S,
                       rate: int = RATE_HZ) -> list[dict]:
     """Fall events ``{t_start, t_end, score}`` (seconds, end exclusive) from per-frame probabilities."""
@@ -67,7 +65,7 @@ def summary(report: dict) -> dict:
             "mean_tiou": main["mean_tiou"]}
 
 
-def sweep(probs: dict[str, np.ndarray], ground: list[dict], thresholds, lo_ratio: float = 0.5,
+def sweep(probs: dict[str, np.ndarray], ground: list[dict], thresholds, lo_ratio: float = LO_RATIO,
           **kwargs) -> pd.DataFrame:
     """Official scores for each high threshold."""
     durations = {sid: len(p) / RATE_HZ for sid, p in probs.items()}

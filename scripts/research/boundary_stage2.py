@@ -1,6 +1,6 @@
 """Stage 2 boundary regression on top of the R4 detector.
 
-    python scripts/boundary_stage2.py
+    python scripts/research/boundary_stage2.py
 
 1. Cross-validation on the 13 training streams (leave one stream out): stage-2 regressors are
    trained on the other 12 streams (their out-of-fold stage-1 detections plus jittered true falls)
@@ -9,31 +9,30 @@
 2. Final: stage 2 trained on all 13 streams, applied to the validation detections of the final R4
    model, scored once on validation.
 
-Inputs: ``experiments/cv/R4`` (oof_probs.npz, summary.json, final/val_probs.npz) and the v2 feature
-cache (energy columns). Results: ``experiments/stage2/``.
+Inputs: ``experiments/cv/R4`` (oof_probs.npz, summary.json, final/val_probs.npz) and the LightGBM
+feature cache (energy columns). Results: ``experiments/stage2/``.
 """
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from uwb_falltrack.config import EXPERIMENTS_DIR, SEED
+from uwb_falltrack.features import store
 from uwb_falltrack.models.boundary_model import BoundaryModel, Signals, training_samples
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events
 from uwb_falltrack.postprocess import events_from_probs, ground_truth, score, summary
 
-ROOT = Path(__file__).resolve().parents[1]
-CV = ROOT / "experiments" / "cv" / "R4"
-FEAT = ROOT / "experiments" / "gbm_features_v2"
-OUT = ROOT / "experiments" / "stage2"
-NAMES = json.loads((FEAT / "names.json").read_text())
+CV = EXPERIMENTS_DIR / "cv" / "R4"
+OUT = EXPERIMENTS_DIR / "stage2"
+NAMES = store.gbm_names("v2")
 COLS = [NAMES.index("diff_energy_area0.5s"), NAMES.index("ema_energy_area0.5s")]
 
 
 def signals(stream_id: str, prob: np.ndarray) -> Signals:
-    x = np.load(FEAT / f"{stream_id}.npy", mmap_mode="r")
+    x = store.gbm(stream_id, "v2")
     return Signals.build(prob, x[:, COLS[0]], x[:, COLS[1]])
 
 
@@ -57,7 +56,7 @@ def main() -> None:
     sig = {s: signals(s, oof[s]) for s in train_ids}
     det = {s: events_from_probs(oof[s], hi, 0.5) for s in train_ids}
     falls = falls_of("train")
-    rng = np.random.default_rng(2027)
+    rng = np.random.default_rng(SEED)
     samples = {s: training_samples(sig[s], det[s], falls.get(s, []), rng=rng) for s in train_ids}
     print("training samples per stream:", {s: len(v[1]) for s, v in samples.items()}, flush=True)
 

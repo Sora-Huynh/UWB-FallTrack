@@ -19,6 +19,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
 
+from uwb_falltrack.config import LOG_EPS
+from uwb_falltrack.features.posture import names as posture_names
 from uwb_falltrack.io import RATE_HZ
 
 SPREAD_Z = 1.0
@@ -90,7 +92,6 @@ def context_features(base: dict[str, np.ndarray]) -> tuple[np.ndarray, list[str]
 
 # ----- version 2: extra features ------------------------------------------------------------------
 
-LOG_EPS = 1e-7
 AREA_S = (0.5, 1.0, 2.0, 4.0)
 LONG_S = (3.0, 8.0)            # long side windows cover [t-8 s, t-3 s] and [t+3 s, t+8 s]
 
@@ -151,13 +152,23 @@ def extra_context_features(extra: dict[str, np.ndarray]) -> tuple[np.ndarray, li
     return np.stack(cols, axis=1).astype(np.float32), names
 
 
-def stream_features(features: np.ndarray, stats: dict[str, np.ndarray], version: str = "v1") -> tuple[np.ndarray, list[str]]:
+def stream_features(features: np.ndarray, stats: dict[str, np.ndarray], version: str = "v1",
+                    posture: np.ndarray | None = None) -> tuple[np.ndarray, list[str]]:
     """``v1``: the 104 features above. ``v2``: v1 plus energy area, slope, long context, fast
-    fluctuation, motion width and radar disagreement."""
+    fluctuation, motion width and radar disagreement. ``v3`` (used by the chosen model): v2 plus the 6
+    posture-change curves ``posture`` (``uwb_falltrack.features.posture``) and the maximum of the two
+    ``change_mean`` curves over +-2 s; the v2 columns come first, so v2 is ``X[:, :N_V2]``."""
     X, names = context_features(base_signals(features, stats))
     if version == "v1":
         return X, names
-    if version != "v2":
+    if version not in ("v2", "v3"):
         raise ValueError(f"unknown feature version {version!r}")
     X2, names2 = extra_context_features(extra_base_signals(features, stats))
-    return np.concatenate([X, X2], axis=1), names + names2
+    X, names = np.concatenate([X, X2], axis=1), names + names2
+    if version == "v2":
+        return X, names
+    pnames = posture_names()
+    extra = [n for n in pnames if "change_mean" in n]
+    mx = [maximum_filter1d(posture[:, pnames.index(n)], size=4 * RATE_HZ + 1, mode="nearest") for n in extra]
+    X3 = np.hstack([X, posture, np.stack(mx, axis=1)]).astype(np.float32)
+    return X3, names + pnames + [f"{n}_max4s" for n in extra]

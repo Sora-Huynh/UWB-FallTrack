@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import lfilter, lfilter_zi
 
+from uwb_falltrack.config import EMA_TAU_S, LOG_EPS, RANGE_KEEP, RANGE_POOL
 from uwb_falltrack.io import RATE_HZ
 
 # ===== STEP 1: Find repeated frames and replace them by using linear intepolation =====
@@ -64,7 +65,6 @@ def background_variants(cir: np.ndarray, taus_s: tuple[float, ...] = (1.0, 2.0, 
 
 N_RANGE = 184
 
-RANGE_KEEP = slice(4, 180)  
 
 def iq_magnitude(x: np.ndarray) -> np.ndarray:
     """``(..., 368)`` real I/Q → ``(..., 184)`` amplitude ``sqrt(I**2 + Q**2)``."""
@@ -84,7 +84,7 @@ def pool_range(x: np.ndarray, factor: int = 2) -> np.ndarray:
 
 # ===== STEP 4: Log compression and normalisation =====
 
-LOG_EPS = 1e-7   # ~0.1th percentile of the amplitude; avoids log(0)
+# LOG_EPS (config) is about the 0.1th percentile of the amplitude; it avoids log(0)
 
 
 def log_amplitude(x: np.ndarray, eps: float = LOG_EPS) -> np.ndarray:
@@ -122,7 +122,7 @@ def normalize(x: np.ndarray, stats: dict[str, np.ndarray]) -> np.ndarray:
 CHANNEL_NAMES = ["diff_r0", "diff_r1", "diff_r2", "ema_r0", "ema_r1", "ema_r2"]
 
 
-def preprocess_stream(cir: np.ndarray, tau_s: float = 1.0, pool: int = 2) -> np.ndarray:
+def preprocess_stream(cir: np.ndarray, tau_s: float = EMA_TAU_S, pool: int = RANGE_POOL) -> np.ndarray:
     """Raw ``(3, T, 368)`` → ``(6, T, 88)`` log-amplitude features, NOT yet normalised.
 
     Channels follow ``CHANNEL_NAMES``: frame difference for radars 0-2, then EMA residual for radars 0-2.

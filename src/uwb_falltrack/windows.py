@@ -16,12 +16,12 @@ from pathlib import Path
 
 import numpy as np
 
+from uwb_falltrack.config import PROCESSED_DIR
 from uwb_falltrack.io import DATA_ROOT, load_events, frame_labels
 from uwb_falltrack.preprocess import normalize
 
 WINDOW_FRAMES = 1280        # 25.6 s at 50 Hz: before the fall, the fall, and lying still after it
 STRIDE_FRAMES = 640         # sliding step for prediction; the centre half of each window is kept
-PROCESSED_DIR = Path(__file__).resolve().parents[2] / "data" / "processed"
 
 
 @dataclass

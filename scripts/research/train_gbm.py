@@ -1,6 +1,6 @@
 """Train the first LightGBM fall detector and score it on the validation streams.
 
-    python scripts/train_gbm.py [--features v1|v2] [--params default|reg] [--out DIR] [--force-features]
+    python scripts/research/train_gbm.py [--features v1|v2] [--params default|reg] [--out DIR] [--force-features]
 
 Data rule: the model is trained on the 13 training streams; the 5 validation streams are used to
 validate it (early stopping, threshold choice, scores). Features: ``uwb_falltrack.features.gbm_features``.
@@ -26,23 +26,22 @@ from sklearn.metrics import average_precision_score, roc_auc_score
 from uwb_falltrack.analysis import GROUPS, frame_groups
 from uwb_falltrack.analysis_scores import alarms_from_scores, classify_alarms, score_stream
 from uwb_falltrack.features.gbm_features import stream_features
+from uwb_falltrack.config import EXPERIMENTS_DIR, LO_RATIO, SEED, THRESHOLD_GRID
 from uwb_falltrack.io import DATA_ROOT, RATE_HZ, list_streams, stream_path
 from uwb_falltrack.postprocess import choose_plateau, events_from_probs, ground_truth, score, summary, sweep
 from uwb_falltrack.windows import load_norm_stats, load_stream_data
 
-ROOT = Path(__file__).resolve().parents[1]
 STEP = 5                                     # training and early-stopping samples at 10 Hz
-LO_RATIO = 0.5
-THRESHOLDS = np.round(np.arange(0.05, 0.96, 0.025), 3)
+THRESHOLDS = THRESHOLD_GRID
 ENERGY_THRESHOLD_TRAIN = 4.55563616e-06      # step 01: Q10 of evaluated train fall frames, all 13 streams
 PARAM_SETS = {
     "default": dict(n_estimators=3000, learning_rate=0.05, num_leaves=31, min_child_samples=100,
                     subsample=0.8, subsample_freq=1, colsample_bytree=0.8, reg_lambda=1.0,
-                    random_state=2027, n_jobs=-1, verbose=-1),
+                    random_state=SEED, n_jobs=-1, verbose=-1),
     # stronger regularisation: the default model fits the training streams perfectly (frame AUC 1.0)
     "reg": dict(n_estimators=3000, learning_rate=0.03, num_leaves=15, min_child_samples=400,
                 subsample=0.7, subsample_freq=1, colsample_bytree=0.5, reg_lambda=10.0, min_split_gain=0.01,
-                random_state=2027, n_jobs=-1, verbose=-1),
+                random_state=SEED, n_jobs=-1, verbose=-1),
 }
 
 
@@ -126,8 +125,8 @@ def main() -> None:
     ap.add_argument("--force-features", action="store_true")
     args = ap.parse_args()
     params = PARAM_SETS[args.params]
-    out = args.out or ROOT / "experiments" / f"gbm_{args.features}_{args.params}"
-    cache_dir = ROOT / "experiments" / f"gbm_features_{args.features}"
+    out = args.out or EXPERIMENTS_DIR / f"gbm_{args.features}_{args.params}"
+    cache_dir = EXPERIMENTS_DIR / f"gbm_features_{args.features}"
     out.mkdir(parents=True, exist_ok=True)
     stats = load_norm_stats()
     train_ids, val_ids = list_streams("train"), list_streams("val")

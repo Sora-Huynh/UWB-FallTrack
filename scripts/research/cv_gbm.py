@@ -1,13 +1,14 @@
 """Cross-validation experiments for the LightGBM detector (13 training streams, leave one stream out).
 
-    python scripts/cv_gbm.py run R1 R2 ...          # cross-validate configurations (see RUNS)
-    python scripts/cv_gbm.py importance R4           # permutation importance with the settings of a run
-    python scripts/cv_gbm.py final R7                # train on all 13 streams, score validation once
-    python scripts/cv_gbm.py run R4 --seed 1         # same run with another LightGBM seed -> cv/R4_s1
-    python scripts/cv_gbm.py final R4 --seed 1       # final model of that seed (threshold from cv/R4_s1)
+    python scripts/research/cv_gbm.py run R1 R2 ...          # cross-validate configurations (see RUNS)
+    python scripts/research/cv_gbm.py importance R4           # permutation importance with the settings of a run
+    python scripts/research/cv_gbm.py final R7                # train on all 13 streams, score validation once
+    python scripts/research/cv_gbm.py run R4 --seed 1         # same run with another LightGBM seed -> cv/R4_s1
+    python scripts/research/cv_gbm.py final R4 --seed 1       # final model of that seed (threshold from cv/R4_s1)
 
-Feature cache: ``experiments/gbm_features_v2`` (written by ``scripts/train_gbm.py --features v2``);
-runs listed in ``FEATURE_DIRS`` use another cache (R8: v3 = v2 + posture curves, ``scripts/build_posture.py``).
+Features: the cache of ``scripts/run_preprocessing.py`` (``uwb_falltrack.features.store``), v2 columns;
+runs listed in ``FEATURE_VERSIONS`` use all of v3 (R8: v2 + posture curves). R8 is the layer 1 of the
+chosen model (``scripts/train.py``).
 Results: ``experiments/cv/<run>/``. The validation streams are only read by ``final``, which uses the
 threshold chosen on the pooled out-of-fold training predictions.
 """
@@ -23,19 +24,18 @@ import numpy as np
 import pandas as pd
 
 from uwb_falltrack.analysis import frame_groups
+from uwb_falltrack.config import EXPERIMENTS_DIR, LAYER1_PARAMS, SEED
+from uwb_falltrack.features import store
 from uwb_falltrack.models.gbm_cv import Sampling, TrainStream, cluster_features, permutation_importance_ap, run_cv, sample_weights, training_rows
 from uwb_falltrack.io import RATE_HZ, list_streams, load_events
 from uwb_falltrack.postprocess import events_from_probs, ground_truth, score, summary
 from uwb_falltrack.windows import load_stream_data
 
-ROOT = Path(__file__).resolve().parents[1]
-FEAT = ROOT / "experiments" / "gbm_features_v2"
-FEATURE_DIRS = {r: ROOT / "experiments" / "gbm_features_v3" for r in ("R8", "R8f30", "R8f40", "R8f60")}
-OUT = ROOT / "experiments" / "cv"
-BASE = dict(subsample_freq=1, random_state=2027, n_jobs=-1, verbose=-1)
+FEATURE_VERSIONS = {r: "v3" for r in ("R8", "R8f30", "R8f40", "R8f60")}     # other runs: v2
+OUT = EXPERIMENTS_DIR / "cv"
+BASE = dict(subsample_freq=1, random_state=SEED, n_jobs=-1, verbose=-1)
 PARAMS = {
-    "default": dict(BASE, n_estimators=400, learning_rate=0.05, num_leaves=31, min_child_samples=100,
-                    subsample=0.8, colsample_bytree=0.8, reg_lambda=1.0),
+    "default": LAYER1_PARAMS,
     "reg": dict(BASE, n_estimators=650, learning_rate=0.03, num_leaves=15, min_child_samples=400,
                 subsample=0.7, colsample_bytree=0.5, reg_lambda=10.0, min_split_gain=0.01),
     "strong": dict(BASE, n_estimators=900, learning_rate=0.03, num_leaves=7, min_child_samples=1000,
@@ -56,13 +56,13 @@ RUNS = {   # name: (params, sampling, feature list file or None)
 BEST_SAMPLING_FILE = OUT / "best_sampling.json"
 
 
-def feat_dir(run: str) -> Path:
-    return FEATURE_DIRS.get(run, FEAT)
+def feat_version(run: str) -> str:
+    return FEATURE_VERSIONS.get(run, "v2")
 
 
-def load_train(feat: Path = FEAT) -> tuple[list[TrainStream], list[str]]:
-    names = json.loads((feat / "names.json").read_text())
-    streams = [TrainStream(s, np.load(feat / f"{s}.npy"), load_stream_data(s).labels, frame_groups(s))
+def load_train(version: str = "v2") -> tuple[list[TrainStream], list[str]]:
+    names = store.gbm_names(version)
+    streams = [TrainStream(s, np.array(store.gbm(s, version)), load_stream_data(s).labels, frame_groups(s))
                for s in list_streams("train")]
     return streams, names
 
@@ -92,9 +92,9 @@ def cmd_run(names: list[str]) -> None:
         names = names[:names.index("--seed")]
     ground, events = ground_truth("train"), load_events("train")
     for name in names:
-        streams, feat_names = load_train(feat_dir(name))
+        streams, feat_names = load_train(feat_version(name))
         pkey, sampling, feat_file = run_spec(name)
-        params = PARAMS[pkey] if seed == 0 else dict(PARAMS[pkey], random_state=2027 + seed)
+        params = PARAMS[pkey] if seed == 0 else dict(PARAMS[pkey], random_state=SEED + seed)
         cols = None
         if feat_file is not None:
             keep = json.loads(Path(feat_file).read_text())
@@ -135,9 +135,9 @@ def cmd_final(name: str, seed: int = 0) -> None:
     """Train ``name``'s configuration on all 13 streams and score the 5 validation streams once.
 
     ``seed`` > 0: LightGBM seed of ``run NAME --seed N``; threshold and outputs in ``cv/NAME_sN``."""
-    streams, feat_names = load_train(feat_dir(name))
+    streams, feat_names = load_train(feat_version(name))
     pkey, sampling, feat_file = run_spec(name)
-    params = PARAMS[pkey] if seed == 0 else dict(PARAMS[pkey], random_state=2027 + seed)
+    params = PARAMS[pkey] if seed == 0 else dict(PARAMS[pkey], random_state=SEED + seed)
     run_dir = OUT / (name + (f"_s{seed}" if seed else ""))
     cols = slice(None) if feat_file is None else [feat_names.index(f) for f in json.loads(Path(feat_file).read_text())]
     rows = [training_rows(s, sampling) for s in streams]
@@ -146,8 +146,8 @@ def cmd_final(name: str, seed: int = 0) -> None:
     kind = np.concatenate([r[2] for r in rows])
     model = lgb.LGBMClassifier(**params).fit(X, y, sample_weight=sample_weights(y, kind, sampling))
     hi = json.loads((run_dir / "summary.json").read_text())["threshold"]      # chosen on training OOF
-    vfeat = feat_dir(name)
-    probs = {s: model.predict_proba(np.load(vfeat / f"{s}.npy")[:, cols])[:, 1] for s in list_streams("val")}
+    version = feat_version(name)
+    probs = {s: model.predict_proba(np.array(store.gbm(s, version))[:, cols])[:, 1] for s in list_streams("val")}
     ground = ground_truth("val")
     durations = {s: len(p) / RATE_HZ for s, p in probs.items()}
     report = summary(score({s: events_from_probs(p, hi, 0.5) for s, p in probs.items()}, ground, durations))

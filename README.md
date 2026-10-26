@@ -27,38 +27,77 @@ Download `abc2027_uwb_train_v1.zip` (~8.2 GB, CC BY-NC 4.0) from the challenge w
 | `streams_events.csv` | 478 annotated falls: `stream_id`, `t_start`, `t_end`, `quality`, `needs_review`, ... |
 | `streams_composition.csv` | source segments behind each train/val stream |
 
-The challenge rules forbid using the original LIARA recordings; ask the organisers before using `segments/`.
+The challenge rules forbid using the original LIARA recordings; ask the organisers before using `segments/`. The project needs only `streams/`, the CSV files, `sample_submission.csv` and `src/` + `pyproject.toml` (the `abc2027` evaluator); the zip, `segments/` and the organisers' notebooks and outputs can be deleted. Unpack the test package into `data/raw/abc2027_uwb_test_v1/`.
 
-## Layout
+## Project structure
 
 ```
-src/uwb_falltrack/   io.py, preprocess.py, windows.py, models/, postprocess.py, submission.py
-scripts/             train.py, predict.py, evaluate.py
-configs/             one YAML per experiment
-notebooks/           data_preprocessing/ (one notebook per preprocessing step, 05 = summary); later stages get their own folder
-experiments/         checkpoints, logs, reports (not tracked)
-submissions/         submitted CSVs
+UWB-FallTrack/
+├── src/uwb_falltrack/          # Python package (pip install -e .)
+│   ├── config.py               # ALL paths and settings of the chosen model: edit here, not in scripts
+│   ├── io.py                   # read streams (.h5) and fall annotations
+│   ├── preprocess.py           # repeated frames, background removal, I/Q amplitude, range crop, log
+│   ├── features/               # gbm_features.py (LightGBM features), posture.py, edge_curves.py,
+│   │                           # store.py (read/write the feature caches in data/features/)
+│   ├── models/                 # gbm_cv.py (layer 1), layer2_cnn.py, boundary_model.py (layer 3),
+│   │                           # three_layer.py (the chosen detector: train/save/load/detect), boundaries.py
+│   ├── postprocess.py          # probabilities -> events (hysteresis), official scoring
+│   ├── windows.py, submission.py
+│   └── analysis*.py            # confusion analysis (notebooks/confusion_analysis)
+├── scripts/
+│   ├── run_preprocessing.py    # 1. raw streams -> data/processed + data/features (train, val, test)
+│   ├── train.py                # 2. train on the 13 train streams -> saved_models/main/
+│   ├── validate.py             # 3. load saved_models/main/ -> score the 5 val streams
+│   ├── predict.py              # 4. load saved_models/main/ -> submissions/test_main.csv
+│   ├── evaluate.py             # score any submission CSV on one split
+│   └── research/               # experiments behind the choices (cv_gbm, layer2_cv, seeds, tables, ...)
+├── saved_models/main/          # exported model (tracked): layer1_lgbm.txt, layer2_cnn.pt, layer2_norm.npz,
+│                               # layer3_start.txt, layer3_end.txt, model.json (thresholds, feature names)
+├── data/                       # not tracked
+│   ├── raw/abc2027_uwb_train_v1/   # streams/{train,val}, streams_events.csv, streams_composition.csv, src/ (abc2027)
+│   ├── raw/abc2027_uwb_test_v1/    # streams/test
+│   ├── processed/              # <stream>.npy (6, T, 88), norm_stats.npz (train only), params.json
+│   ├── features/               # gbm/ (T, 142) + names.json, posture/ (T, 6), cnn_curves/ (20, T)
+│   └── interim/                # caches of the confusion analysis (notebooks 02-03)
+├── experiments/                # research outputs, not tracked; main/ = train CV and val reports of the chosen model
+├── submissions/                # val_main.csv, test_main.csv
+├── notebooks/                  # data_preprocessing/, confusion_analysis/, modeling/model_report.ipynb
+├── report/  docs/              # internal write-ups
+└── tests/                      # pytest
 ```
 
-## Preprocess
+Paths and settings live in `src/uwb_falltrack/config.py`; scripts and notebooks import them (`from uwb_falltrack import config`). `UWB_DATA_ROOT` and `UWB_TEST_ROOT` move the raw data elsewhere.
+
+## Pipeline
 
 ```bash
-python scripts/preprocess.py
+python scripts/run_preprocessing.py   # slow the first time; streams already cached are skipped
+python scripts/train.py               # ~40 min on CPU; writes saved_models/main/
+python scripts/validate.py            # val scores of the saved model -> experiments/main/val_report.json
+python scripts/predict.py             # test submission -> submissions/test_main.csv
 ```
 
-Writes `data/processed/<stream_id>.npy`, shape `(6, T, 88)` float32, for every train and val stream: repeated-frame interpolation, then frame difference and EMA residual (τ = 1 s), I/Q amplitude, range bins 4–179 averaged in pairs, `log(x + 1e-7)`; channels are `diff_r0..r2, ema_r0..r2`. Per-channel normalisation statistics are fitted on train only (`norm_stats.npz`) and applied by `load_features`. Settings are saved in `params.json`. About 3 GB in total.
+**1. Preprocessing** (`run_preprocessing.py`). Per stream: repeated-frame interpolation, then frame difference and EMA residual (τ = 1 s), I/Q amplitude, range bins 4–179 averaged in pairs, `log(x + 1e-7)`; channels `diff_r0..r2, ema_r0..r2` -> `data/processed/<stream>.npy` `(6, T, 88)`. Per-channel normalisation statistics are fitted on train only (`norm_stats.npz`). Then the model features: posture-change curves from the raw amplitude, 142 LightGBM features per frame (v3) and the 20 layer-2 curves -> `data/features/`. Nothing else is fitted, so val and test are processed like train.
+
+**2. Training** (`train.py`, 13 train streams only). Layer 1 LightGBM (run R8): leave-one-stream-out CV gives out-of-fold probabilities and its threshold, then the final model on all 13 streams. Layers 2 (3 CNNs) and 3 (boundary regressors) are trained on the out-of-fold layer-1 output; their CV chooses the keep threshold (mean of layer-1 peak and layer-2 probability), then they are trained on all 13 streams. Everything is saved to `saved_models/main/`. The committed `saved_models/main/` is the original run (CNNs of `experiments/layer2_R8_posture`, keep threshold 0.75; see `model.json`). CNN training on CPU is not bit-reproducible, so rerunning `train.py` gives a close but not identical model (one rerun: keep threshold 0.80, same val F1 0.877, 81 of the 82 test events).
+
+**3. Validation** (`validate.py`). Loads the saved model, nothing is refitted, and scores the 5 val streams with the official evaluator, flagged falls ignored. Note: the keep rule (`KEEP_SCORE = "mean"`) was chosen after looking at validation, so the val score is optimistic (see `scripts/research/layer2_cv.py`).
+
+**4. Test** (`predict.py`). Same model on `data/raw/abc2027_uwb_test_v1`; the CSV is checked with the official validator.
 
 ## Evaluate
 
 ```bash
-python scripts/evaluate.py --pred data/raw/abc2027_uwb_train_v1/sample_submission.csv
+python scripts/evaluate.py --pred submissions/val_main.csv
 ```
 
 Scores only the chosen split (`--split val` by default) with low-quality and `needs_review` falls ignored, as on the official test. The command in the challenge README scores train and val together and under-reports validation scores.
 
-| Method | Val F1 mean | F1 @0.1 / 0.3 / 0.5 |
+| Method (val, 67 evaluated falls) | F1 mean | F1 @0.1 / 0.3 / 0.5 |
 |---|---|---|
 | Energy baseline (organisers) | 0.315 | 0.358 / 0.338 / 0.249 |
+| LightGBM R8 alone | 0.860 | 0.931 / 0.916 / 0.733 |
+| Chosen: three layers (R8 + CNN + boundaries) | 0.877 | 0.954 / 0.892 / 0.785 |
 
 ## Data findings
 
@@ -105,8 +144,7 @@ Run `python -m uwb_falltrack.analysis_scores`, then open [notebook 01](notebooks
 | Preprocessing: I/Q amplitude, range pooling, log + normalisation, cached features | done |
 | Confusion analysis: groups and energy-based confusion (steps 00–01) | implemented; review pending; later steps in progress |
 | Energy-score post-processing and internal event-level evaluation | implemented in confusion analysis |
-| Model windowing and model-specific post-processing | to do |
-| Model training and prediction | to do |
+| Three-layer model: training, export, validation, test prediction | done (`scripts/train.py`, `validate.py`, `predict.py`) |
 
 ## Citation
 

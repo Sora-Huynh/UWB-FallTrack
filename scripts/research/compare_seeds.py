@@ -1,6 +1,6 @@
 """Compare configurations over several seeds and with a paired bootstrap over training streams.
 
-    python scripts/compare_seeds.py
+    python scripts/research/compare_seeds.py
 
 Reads ``train_cv_events.json`` of the train-only cross-validation runs of ``layer2_cv.py`` (seed 0
 and ``--seed N``). For each configuration: mean F1 over seeds, and spread between seeds. Then a
@@ -11,16 +11,15 @@ the share of resamples where one configuration beats another is reported. Valida
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from uwb_falltrack.config import EXPERIMENTS_DIR
 from uwb_falltrack.io import RATE_HZ, list_streams
 from uwb_falltrack.postprocess import ground_truth, score
 
-ROOT = Path(__file__).resolve().parents[1]
-EXP = ROOT / "experiments"
+EXP = EXPERIMENTS_DIR
 SEEDS = (0, 1, 2)
 B = 500
 RUNS = {   # configuration: (run directory prefix, position in train_cv_events.json)

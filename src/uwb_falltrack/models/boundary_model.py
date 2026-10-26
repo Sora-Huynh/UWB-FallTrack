@@ -24,15 +24,14 @@ import lightgbm as lgb
 import numpy as np
 from scipy.ndimage import uniform_filter1d
 
+from uwb_falltrack.config import L3_PARAMS
 from uwb_falltrack.io import RATE_HZ
 
 WIN_S = 2.0
 STEP_S = 0.1
 OFFSETS = np.round(np.arange(-WIN_S, WIN_S + 1e-9, STEP_S), 3)   # default window
 MAX_MOVE_S = 2.0
-PARAMS = dict(objective="huber", alpha=0.5, n_estimators=500, learning_rate=0.03, num_leaves=15,
-              min_child_samples=40, subsample=0.8, subsample_freq=1, colsample_bytree=0.6,
-              random_state=2027, n_jobs=-1, verbose=-1)
+PARAMS = L3_PARAMS
 
 
 @dataclass

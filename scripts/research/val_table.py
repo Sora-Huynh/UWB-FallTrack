@@ -1,6 +1,6 @@
 """One table with the validation scores of every model tried (for information, not for choosing).
 
-    python scripts/val_table.py
+    python scripts/research/val_table.py
 
 Reads the result files of ``cv_gbm.py final``, ``boundary_stage2.py`` and ``layer2_cv.py`` and
 writes ``experiments/val_all_models.csv``. Configurations were chosen on train cross-validation;
@@ -9,12 +9,11 @@ picking one from this table would turn validation into a tuning set.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pandas as pd
+from uwb_falltrack.config import EXPERIMENTS_DIR
 
-ROOT = Path(__file__).resolve().parents[1]
-EXP = ROOT / "experiments"
+EXP = EXPERIMENTS_DIR
 N_TYPE = {"Chute01": 14, "Chute02": 19, "Chute03": 20, "Chute04": 14}
 COLS = {"f1_mean": "F1 TB", "f1@0.1": "F1@0.1", "f1@0.3": "F1@0.3", "f1@0.5": "F1@0.5", "precision@0.3": "P@0.3",
         "recall@0.3": "R@0.3", "tp": "TP", "fp": "FP", "fn": "FN", "fa_per_hour": "báo nhầm/giờ",

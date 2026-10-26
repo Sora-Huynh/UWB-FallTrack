@@ -3,16 +3,20 @@
 Chosen configuration (changed 2026-10-23): three layers, R8 + posture curves, candidates kept by the
 MEAN of the layer-1 peak probability and the layer-2 probability:
 
-    python scripts/layer2_cv.py --layer1 R8 --posture                              # layer-2 CNNs
-    python scripts/layer2_cv.py --layer1 R8 --posture --reuse-layer2 --score mean  # chosen
+    python scripts/research/layer2_cv.py --layer1 R8 --posture                              # layer-2 CNNs
+    python scripts/research/layer2_cv.py --layer1 R8 --posture --reuse-layer2 --score mean  # chosen
+
+The chosen configuration is trained and exported by ``scripts/train.py`` (settings in
+``uwb_falltrack.config``, code shared through ``uwb_falltrack.models.three_layer``); this script keeps
+the research options below.
 
 This choice CONSULTED VALIDATION. On train cross-validation (3 seeds) it is level with keeping by the
 layer-2 probability alone (0.921 vs 0.920); it was preferred because it was also the best of all
-configurations on validation (0.877 vs 0.849, ``scripts/val_table.py``). Its validation score is
+configurations on validation (0.877 vs 0.849, ``scripts/research/val_table.py``). Its validation score is
 therefore optimistic and no longer an independent check. Earlier choice (train CV only): the same
 without ``--score mean``. Backup: R8 + layer 3 without layer 2 (the "R8 + layer 3" row).
 
-    python scripts/layer2_cv.py [--layer1 RUN] [--posture] [--reuse-layer2] [--chute04-boost K] [--seed N] [--train-only]
+    python scripts/research/layer2_cv.py [--layer1 RUN] [--posture] [--reuse-layer2] [--chute04-boost K] [--seed N] [--train-only]
 
 ``--seed N`` (N >= 1) repeats the run with other random seeds: layer-1 probabilities from
 ``experiments/cv/RUN_sN`` (``cv_gbm.py run RUN --seed N``), other CNN and layer-3 seeds, results in
@@ -36,7 +40,7 @@ results then go to ``..._edgeB`` (layer-2 scores are taken from the run without 
 ``--reuse-layer2``).
 
 ``--layer1 RUN`` takes the layer-1 probabilities of another LightGBM run (default R4; R8 = R4 +
-posture features). ``--posture`` adds the 6 posture-change curves (``experiments/posture``) as CNN
+posture features). ``--posture`` adds the 6 posture-change curves (``data/features/posture``) as CNN
 channels. Results go to ``experiments/layer2[_RUN][_posture][_c04xK]/``.
 
 ``--reuse-layer2`` loads the layer-2 out-of-fold scores and final CNNs of a previous run (layer 2 is
@@ -71,19 +75,21 @@ from __future__ import annotations
 import json
 import sys
 import time
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import torch
 
 from abc2027.evaluate import temporal_iou
-from uwb_falltrack.models.boundary_model import PARAMS as BOUNDARY_PARAMS, BoundaryModel, Signals, training_samples
-from uwb_falltrack.io import RATE_HZ, list_streams, load_events
-from uwb_falltrack.models.layer2_cnn import CNN, Normaliser, Sample, StreamInput, predict, stream_curves, train_cnn
+from uwb_falltrack import config as C
+from uwb_falltrack.features import store
+from uwb_falltrack.io import RATE_HZ, list_streams
+from uwb_falltrack.models import three_layer as T
+from uwb_falltrack.models.boundary_model import training_samples
+from uwb_falltrack.models.layer2_cnn import CNN, Normaliser, Sample, StreamInput
 from uwb_falltrack.postprocess import choose_plateau, events_from_probs, ground_truth, score, summary
 
-ROOT = Path(__file__).resolve().parents[1]
+EXP = C.EXPERIMENTS_DIR
 LAYER1 = sys.argv[sys.argv.index("--layer1") + 1] if "--layer1" in sys.argv else "R4"
 POSTURE = "--posture" in sys.argv
 SEED = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 0
@@ -94,15 +100,12 @@ SCORE = sys.argv[sys.argv.index("--score") + 1] if "--score" in sys.argv else "l
 MIX = [float(v) for v in sys.argv[sys.argv.index("--mix") + 1].split(",")] if "--mix" in sys.argv else None
 HARD_FROM_RUNS = "--hard-runs" in sys.argv
 HARD_RUNS = ("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R4_s1", "R4_s2", "R8_s1", "R8_s2")
-CV = ROOT / "experiments" / "cv" / (LAYER1 + (f"_s{SEED}" if SEED else ""))
-FEAT = ROOT / "experiments" / "gbm_features_v2"
-PROC = ROOT / "data" / "processed"
-BASE_OUT = ROOT / "experiments" / "layer2"
+CV = EXP / "cv" / (LAYER1 + (f"_s{SEED}" if SEED else ""))
 BOOST = int(sys.argv[sys.argv.index("--chute04-boost") + 1]) if "--chute04-boost" in sys.argv else 1
-OUT = ROOT / "experiments" / ("layer2" + (f"_{LAYER1}" if LAYER1 != "R4" else "") + ("_posture" if POSTURE else "")
-                              + (f"_c04x{BOOST}" if BOOST != 1 else "")
-                              + ("_mix" + "".join(f"{v:g}" for v in MIX) if MIX else "")
-                              + ("_hardruns" if HARD_FROM_RUNS else "") + (f"_s{SEED}" if SEED else ""))
+OUT = EXP / ("layer2" + (f"_{LAYER1}" if LAYER1 != "R4" else "") + ("_posture" if POSTURE else "")
+             + (f"_c04x{BOOST}" if BOOST != 1 else "")
+             + ("_mix" + "".join(f"{v:g}" for v in MIX) if MIX else "")
+             + ("_hardruns" if HARD_FROM_RUNS else "") + (f"_s{SEED}" if SEED else ""))
 L2_DIR = OUT                       # where layer-2 scores and CNNs live
 if EDGE_B:
     OUT = OUT.with_name(OUT.name + "_edgeB")
@@ -112,103 +115,37 @@ L3_PASSES = int(sys.argv[sys.argv.index("--l3-passes") + 1]) if "--l3-passes" in
 if L3_PASSES != 1:
     OUT = OUT.with_name(OUT.name + f"_l3x{L3_PASSES}")
 
-
-def refine(model: BoundaryModel, sig: Signals, events: list) -> list:
-    """Layer 3, applied ``L3_PASSES`` times."""
-    for _ in range(L3_PASSES):
-        events = model.refine(sig, events)
-    return events
-NAMES = json.loads((FEAT / "names.json").read_text())
-COLS = [NAMES.index("diff_energy_area0.5s"), NAMES.index("ema_energy_area0.5s")]
-
-PROPOSAL_HI = 0.2
-POS_IOU = 0.1
-N_JITTER = 5
-EXTRA_HI = 0.03
-N_MOTION = 100
-N_RANDOM = 40
-NEG_MARGIN_S = 3.0
+PROPOSAL_HI, EXTRA_HI, KEEP_GRID = C.PROPOSAL_HI, C.EXTRA_HI, C.KEEP_GRID
 SEEDS = tuple(3 * SEED + k for k in range(3))
-EPOCHS = 20
-FLAG_MARGIN_S = 2.0
-L3_WIN_S = 3.0
-L3_MAX_MOVE_S = 3.0
-L3_JITTER_S = 2.5
-KEEP_GRID = np.round(np.arange(0.05, 0.96, 0.05), 2)
 
-torch.set_num_threads(8)
+torch.set_num_threads(C.TORCH_THREADS)
+
+
+def refine(model, sig, events: list) -> list:
+    return T.refine(model, sig, events, L3_PASSES)
 
 
 def curves(stream_id: str) -> np.ndarray:
-    path = BASE_OUT / "curves" / f"{stream_id}.npy"
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        raw = np.load(PROC / f"{stream_id}.npy", mmap_mode="r")
-        x = np.load(FEAT / f"{stream_id}.npy", mmap_mode="r")
-        np.save(path, stream_curves(raw, dict(np.load(PROC / "norm_stats.npz")), x[:, COLS[0]], x[:, COLS[1]]))
-    c = np.load(path)
-    if POSTURE:
-        c = np.vstack([c, np.load(ROOT / "experiments" / "posture" / f"{stream_id}.npy").T])
-    return c
+    return store.cnn_curves(stream_id, POSTURE)
 
 
-def signals(stream_id: str, prob: np.ndarray) -> Signals:
-    x = np.load(FEAT / f"{stream_id}.npy", mmap_mode="r")
-    extra = np.load(ROOT / "experiments" / "edge_curves" / f"{stream_id}.npy") if EDGE_B else None
-    return Signals.build(prob, x[:, COLS[0]], x[:, COLS[1]], extra=extra)
+def signals(stream_id: str, prob: np.ndarray):
+    extra = np.load(EXP / "edge_curves" / f"{stream_id}.npy") if EDGE_B else None
+    return T.signals(stream_id, prob, extra)
 
 
-def falls_of(split: str) -> tuple[dict, dict]:
-    ev, fl = {}, {}
-    for e in load_events(split):
-        (fl if e.flagged else ev).setdefault(e.stream_id, []).append((e.t_start, e.t_end, e.fall_type))
-    return ev, fl
-
-
-def label(c: dict, falls: list, flagged: list) -> int | None:
-    a, b = c["t_start"], c["t_end"]
-    if any(a < t1 + FLAG_MARGIN_S and b > t0 - FLAG_MARGIN_S for t0, t1, _ in flagged):
-        return None
-    best = max([temporal_iou(a, b, t0, t1) for t0, t1, _ in falls] or [0.0])
-    if best >= POS_IOU:
-        return 1
-    return 0 if best == 0 else None
-
-
-def repeats(c: dict, falls: list) -> int:
-    """How many times a positive candidate is used: ``BOOST`` if its best-matching fall is a Chute04."""
-    best = max(falls, key=lambda f: temporal_iou(c["t_start"], c["t_end"], f[0], f[1]))
-    return BOOST if best[2] == "Chute04" else 1
+falls_of, label, score_with, recall_by_type = T.falls_of, T.label, T.score_with, T.recall_by_type
 
 
 def layer2_samples(k: int, cands: list, extra: list, energy: np.ndarray, falls: list, flagged: list, rng) -> list[Sample]:
-    out = []
-    for c in cands:
-        y = label(c, falls, flagged)
-        if y is not None:
-            out += [Sample(k, c["t_start"], c["t_end"], y, "pos" if y == 1 else "hard")] * (repeats(c, falls) if y == 1 else 1)
-    for t0, t1, ft in falls:
-        for _ in range(N_JITTER * (BOOST if ft == "Chute04" else 1)):
-            out.append(Sample(k, t0 + rng.uniform(-1, 1), t1 + rng.uniform(-1, 1), 1, "pos"))
-    out += [Sample(k, c["t_start"], c["t_end"], 0, "hard") for c in extra if label(c, falls, flagged) == 0]
-    t = np.arange(len(energy)) / RATE_HZ
-    free = np.ones(len(energy), bool)
-    for t0, t1, _ in falls + flagged:
-        free &= (t < t0 - NEG_MARGIN_S) | (t > t1 + NEG_MARGIN_S)
-    free[: 5 * RATE_HZ] = free[-5 * RATE_HZ:] = False
-    strong = free & (energy >= np.quantile(energy, 0.9))
-    for pool, n in ((np.flatnonzero(strong), N_MOTION), (np.flatnonzero(free), N_RANDOM)):
-        for c in rng.choice(pool, size=min(n, len(pool)), replace=False) / RATE_HZ:
-            half = rng.uniform(0.5, 1.5)
-            out.append(Sample(k, c - half, c + half, 0, "easy"))
-    return out
+    return T.layer2_samples(k, cands, extra, energy, falls, flagged, rng, boost=BOOST)
 
 
 def other_run_negatives(k: int, sid: str, have: list[Sample], falls: list, flagged: list) -> list[Sample]:
     """Non-fall candidates of the other layer-1 runs on stream ``sid`` not repeating a negative already in ``have``."""
     new = []
     for run in HARD_RUNS:
-        d = ROOT / "experiments" / "cv" / run
+        d = EXP / "cv" / run
         if d == CV or not (d / "oof_probs.npz").exists():
             continue
         for c in events_from_probs(np.load(d / "oof_probs.npz")[sid], EXTRA_HI, 0.5):
@@ -222,42 +159,15 @@ def other_run_negatives(k: int, sid: str, have: list[Sample], falls: list, flagg
 
 def fit_ensemble(inputs, samples):
     shares = None if MIX is None else dict(zip(("pos", "hard", "easy"), MIX))
-    return [train_cnn(inputs, samples, epochs=EPOCHS, seed=s, shares=shares) for s in SEEDS]
+    return T.fit_cnns(inputs, samples, SEEDS, shares)
 
 
-def score_with(models, inp, cands) -> np.ndarray:
-    return np.mean([predict(m, inp, cands) for m in models], axis=0) if cands else np.empty(0)
-
-
-def fit_l3(l3: dict, streams: list) -> BoundaryModel:
-    X, ys, ye = (np.concatenate([l3[s][j] for s in streams]) for j in range(3))
-    params = None if SEED == 0 else dict(BOUNDARY_PARAMS, random_state=2027 + SEED)
-    return BoundaryModel.fit(X, ys, ye, params, win_s=L3_WIN_S, max_move_s=L3_MAX_MOVE_S)
-
-
-COMBINE = {"l2": lambda p1, p2: p2, "mean": lambda p1, p2: (p1 + p2) / 2,
-           "geo": lambda p1, p2: np.sqrt(p1 * p2), "min": lambda p1, p2: min(p1, p2)}
+def fit_l3(l3: dict, streams: list):
+    return T.fit_l3(l3, streams, SEED)
 
 
 def keep(cands: list, p: np.ndarray, tau: float) -> list:
-    """Candidates whose score (``SCORE``: layer-2 probability, possibly combined with the layer-1 peak
-    probability ``c["score"]``) reaches ``tau``; the kept candidate carries that score."""
-    out = []
-    for c, q in zip(cands, p):
-        sc = float(COMBINE[SCORE](c["score"], float(q)))
-        if sc >= tau:
-            out.append({**c, "score": sc})
-    return out
-
-
-def recall_by_type(events: dict, falls: dict, theta: float = 0.3) -> dict:
-    hit, tot = {}, {}
-    for sid, fs in falls.items():
-        for t0, t1, ft in fs:
-            tot[ft] = tot.get(ft, 0) + 1
-            ok = any(temporal_iou(e["t_start"], e["t_end"], t0, t1) >= theta for e in events.get(sid, []))
-            hit[ft] = hit.get(ft, 0) + int(ok)
-    return {ft: f"{hit[ft]}/{tot[ft]}" for ft in sorted(tot)}
+    return T.keep(cands, p, tau, SCORE)
 
 
 def report(events, ground, durations, falls) -> dict:
@@ -277,9 +187,9 @@ def main() -> None:
     dur = {s: sig[s].n / RATE_HZ for s in ids}
     falls, flagged = falls_of("train")
     cands = {s: events_from_probs(oof[s], PROPOSAL_HI, 0.5) for s in ids}
-    rng = np.random.default_rng(2027 + SEED)
+    rng = np.random.default_rng(C.SEED + SEED)
     extra = {s: events_from_probs(oof[s], EXTRA_HI, 0.5) for s in ids}
-    energy = {s: np.asarray(np.load(FEAT / f"{s}.npy", mmap_mode="r")[:, COLS[0]]) for s in ids}
+    energy = {s: store.energy(s)[0] for s in ids}
     l2 = {s: layer2_samples(k, cands[s], extra[s], energy[s], falls.get(s, []), flagged.get(s, []), rng)
           for k, s in enumerate(ids)}
     if HARD_FROM_RUNS:
@@ -291,7 +201,7 @@ def main() -> None:
             by_group[x.group] = by_group.get(x.group, 0) + 1
     print("layer-2 samples by group:", by_group, flush=True)
     l3 = {s: training_samples(sig[s], cands[s], [(a, b) for a, b, _ in falls.get(s, [])], rng=rng,
-                              jitter_s=L3_JITTER_S, win_s=L3_WIN_S) for s in ids}
+                              jitter_s=C.L3_JITTER_S, win_s=C.L3_WIN_S) for s in ids}
     reuse = "--reuse-layer2" in sys.argv
     n_pos = sum(x.label for v in l2.values() for x in v)
     print(f"candidates {sum(map(len, cands.values()))}; layer-2 samples {sum(map(len, l2.values()))} ({n_pos} positive)",
@@ -378,8 +288,8 @@ def main() -> None:
     rows = [{"stream_id": s, **e} for s in vids for e in vb[s]]
     pd.DataFrame(rows).to_csv(OUT / "val_events.csv", index=False)
     json.dump({"proposal_threshold": PROPOSAL_HI, "keep_threshold": tau, "layer1": LAYER1, "posture": POSTURE, "seeds": list(SEEDS), "chute04_boost": BOOST, "mix": MIX,
-               "hard_runs": HARD_FROM_RUNS, "epochs": EPOCHS,
-               "layer3": {"win_s": L3_WIN_S, "max_move_s": L3_MAX_MOVE_S, "jitter_s": L3_JITTER_S},
+               "hard_runs": HARD_FROM_RUNS, "epochs": C.CNN_EPOCHS,
+               "layer3": {"win_s": C.L3_WIN_S, "max_move_s": C.L3_MAX_MOVE_S, "jitter_s": C.L3_JITTER_S},
                "train_cv": cv, "val_once": val}, open(OUT / "results.json", "w", encoding="utf-8"), indent=2)
     print(f"keep threshold {tau:.2f}  ({time.time() - t_start:.0f} s)")
     for name, block in (("TRAIN CV (186 falls)", cv), ("VAL once (67 falls)", val)):

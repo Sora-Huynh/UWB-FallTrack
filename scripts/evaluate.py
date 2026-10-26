@@ -4,7 +4,7 @@ The command in the challenge README passes ``--streams streams``, which scores t
 and val together and counts every train fall as missed. This wrapper scores only the
 requested split and applies ``--ignore-flagged`` by default, as on the official test.
 
-    python scripts/evaluate.py --pred submissions/val_energy.csv
+    python scripts/evaluate.py --pred submissions/val_main.csv
 """
 
 from __future__ import annotations
@@ -15,9 +15,7 @@ from pathlib import Path
 
 from abc2027.evaluate import evaluate, load_ground_truth, stream_durations, validate_predictions
 
-from uwb_falltrack.io import DATA_ROOT
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
+from uwb_falltrack.config import DATA_ROOT, EXPERIMENTS_DIR
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     ground_truth = load_ground_truth(DATA_ROOT / "streams_events.csv", ignore_flagged=not args.no_ignore_flagged)
     report = evaluate(ground_truth, predictions, durations, 0.3)
 
-    out = args.out or REPO_ROOT / "experiments" / f"{args.pred.stem}_report.json"
+    out = args.out or EXPERIMENTS_DIR / f"{args.pred.stem}_report.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
 

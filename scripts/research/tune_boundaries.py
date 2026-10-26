@@ -1,6 +1,6 @@
 """Compare ways of placing fall boundaries on the R4 model.
 
-    python scripts/tune_boundaries.py
+    python scripts/research/tune_boundaries.py
 
 Each method and its parameters are tuned on the pooled out-of-fold predictions of the 13 training
 streams (``experiments/cv/R4/oof_probs.npz``, 186 evaluated falls). The best method is then applied
@@ -12,19 +12,18 @@ from __future__ import annotations
 
 import itertools
 import json
-from pathlib import Path
 
 import numpy as np
 
+from uwb_falltrack.config import EXPERIMENTS_DIR
+from uwb_falltrack.features import store
 from uwb_falltrack.models import boundaries as B
 from uwb_falltrack.io import RATE_HZ
 from uwb_falltrack.postprocess import events_from_probs, ground_truth, score, summary
 
-ROOT = Path(__file__).resolve().parents[1]
-CV = ROOT / "experiments" / "cv" / "R4"
-FEAT = ROOT / "experiments" / "gbm_features_v2"
-OUT = ROOT / "experiments" / "boundaries"
-NAMES = json.loads((FEAT / "names.json").read_text())
+CV = EXPERIMENTS_DIR / "cv" / "R4"
+OUT = EXPERIMENTS_DIR / "boundaries"
+NAMES = store.gbm_names("v2")
 E_COL = NAMES.index("diff_energy_area0.5s")
 
 GRIDS = {
@@ -63,7 +62,7 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     hi = json.loads((CV / "summary.json").read_text())["threshold"]
     oof = dict(np.load(CV / "oof_probs.npz"))
-    e_tr = {s: np.load(FEAT / f"{s}.npy", mmap_mode="r")[:, E_COL].astype(np.float64) for s in oof}
+    e_tr = {s: store.gbm(s, "v2")[:, E_COL].astype(np.float64) for s in oof}
     g_tr = ground_truth("train")
     results = {}
     for method, grid in GRIDS.items():
@@ -76,7 +75,7 @@ def main() -> None:
               f"start {best['start_err_median']:.2f} end {best['end_err_median']:.2f}", flush=True)
     chosen = max((m for m in results if not m.startswith("M0")), key=lambda m: results[m]["train_oof"]["f1_mean"])
     vp = dict(np.load(CV / "final" / "val_probs.npz"))
-    e_va = {s: np.load(FEAT / f"{s}.npy", mmap_mode="r")[:, E_COL].astype(np.float64) for s in vp}
+    e_va = {s: store.gbm(s, "v2")[:, E_COL].astype(np.float64) for s in vp}
     g_va = ground_truth("val")
     val = {m: evaluate(m, results[m]["params"], vp, e_va, hi, g_va) for m in ("M0 hiện tại", chosen)}
     out = {"threshold": hi, "chosen_on_train": chosen, "methods": results, "val_once": val}

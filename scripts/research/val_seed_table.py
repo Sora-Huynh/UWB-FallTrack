@@ -1,6 +1,6 @@
 """Validation F1 of the final models over several seeds: mean +- standard deviation.
 
-    python scripts/val_seed_table.py
+    python scripts/research/val_seed_table.py
 
 For each seed, every layer was trained on the 13 training streams with that seed and its thresholds
 were chosen on that seed's train cross-validation (``cv_gbm.py final --seed``, ``layer2_cv.py
@@ -11,16 +11,15 @@ the official evaluator at tIoU 0.1, 0.3, 0.5 and 0.7; "F1 TB" is the ranking sco
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from uwb_falltrack.config import EXPERIMENTS_DIR
 from uwb_falltrack.io import RATE_HZ
 from uwb_falltrack.postprocess import events_from_probs, ground_truth, score
 
-ROOT = Path(__file__).resolve().parents[1]
-EXP = ROOT / "experiments"
+EXP = EXPERIMENTS_DIR
 SEEDS = (0, 1, 2)
 THETAS = ("0.1", "0.3", "0.5", "0.7")
 
