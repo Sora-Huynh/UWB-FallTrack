@@ -1,0 +1,7 @@
+# NVIDIA CUDA runtime for GRU training on this Windows machine.
+# Install in the same Python environment used by the notebook/CLI:
+# python -m pip install -r scripts/gru/requirements_cuda.txt
+# Choose this file OR requirements_cpu.txt for the desired runtime.
+--index-url https://download.pytorch.org/whl/cu130
+
+torch==2.14.1+cu130
