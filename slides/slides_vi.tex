@@ -708,134 +708,498 @@
   \end{tikzpicture}
 \end{frame}
 
-\begin{frame}{Cửa sổ trong mô hình cuối}
+\begin{frame}{Hai loại cửa sổ: 25.6 s và 10 s}
   \centering
-  \begin{tikzpicture}
-    \node[box=blu, text width=60mm, minimum height=26mm] (a) {\textbf{Lớp 1 --- LightGBM}\\[3pt]\small chấm \textbf{từng frame}, không cần cắt/ghép.\\ “Cửa sổ” nằm sẵn trong đặc trưng:\\ trung bình 0.5--4 s, 2--4 s trước / sau,\\ nền dài 3--8 s};
-    \node[box=org, text width=60mm, minimum height=26mm, right=8mm of a] (b) {\textbf{Lớp 2 --- CNN}\\[3pt]\small cửa sổ \textbf{10 s đặt khoảng nghi ngờ ở giữa}\\ $\Rightarrow$ đúng nguyên tắc “tin phần giữa”:\\ luôn thấy đủ trước và sau};
-  \end{tikzpicture}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{p{26mm}p{55mm}p{58mm}}
+    \toprule
+    & \textbf{Cửa sổ 25.6 s} (bước windowing) & \textbf{Cửa sổ 10 s} (lớp 2, CNN) \\
+    \midrule
+    Để làm gì & chấm \textbf{mọi frame} của cả luồng & kiểm tra \textbf{một khoảng nghi ngờ} \\
+    Đặt ở đâu & trượt đều dọc luồng (mỗi 12.8 s) & \textbf{quanh} từng khoảng LightGBM cắt ra, khoảng nằm \textbf{ở giữa} \\
+    Bao nhiêu & $\approx$ 140 cửa sổ / luồng 30 phút & $\approx$ 20--30 / luồng (bằng số khoảng nghi ngờ) \\
+    Ra cái gì & điểm cho từng frame $\rightarrow$ cắt, ghép & \textbf{1 điểm} cho cả khoảng: giữ hay bỏ \\
+    Dành cho & mô hình học sâu đọc cả chuỗi (GRU, TCN) & mô hình 3 lớp \\
+    \textbf{Mô hình cuối dùng?} & \textbf{\color{accent}Không} (chỉ dùng lại nguyên tắc) & \textbf{\color{grn}Có} \\
+    \bottomrule
+  \end{tabular}
 
-  \vspace{6mm}
-  \small Bộ cửa sổ 25.6 s dành cho mô hình học sâu đọc cả chuỗi (vd. GRU, TCN); các nguyên tắc của nó được dùng lại ở cả 2 lớp.
+  \vspace{4mm}
+  \begin{tikzpicture}
+    \node[box=lgry, draw=gry, text width=128mm, font=\footnotesize] {\textbf{Nguyên tắc dùng lại}: nhãn 1 / 0 / $-$1, che cú ngã gắn cờ; cân bằng ngã / không ngã; mẫu khó.\\
+      \textbf{Lớp 1 (LightGBM)} không dùng cửa sổ nào: chấm \textbf{từng frame}, thời gian nằm trong \textbf{đặc trưng ngữ cảnh} (0.5--8 s).};
+  \end{tikzpicture}
 \end{frame}
 
-\begin{frame}{Cân bằng: lấy mẫu có chủ đích + mẫu khó}
-  \begin{columns}[c]
-    \column{0.5\textwidth}
+\begin{frame}{Cân bằng ngã / không ngã: hai cách}
+  \begin{columns}[T]
+    \column{0.47\textwidth}
     \centering
-    \begin{tikzpicture}[x=9mm, y=7mm]
-      \foreach \y/\v/\n/\c in {2/1.6/ngẫu nhiên/gry, 1/5.0/cân bằng/blu, 0/4.7/cân bằng + mẫu khó/org} {
-        \fill[\c!70] (0,\y) rectangle (\v,\y+0.6);
+    \textbf{\color{gry}Cửa sổ 25.6 s} \smallnote{(cho học sâu --- chưa dùng)}
+
+    \vspace{3mm}
+    \begin{tikzpicture}[x=11mm, y=8mm]
+      \foreach \y/\v/\n/\c in {2/1.6/ngẫu nhiên/gry, 1/5.0/cân bằng/blu, 0/4.7/+ mẫu khó/org} {
+        \fill[\c!70] (0,\y) rectangle (\v*0.8,\y+0.6);
         \node[left, font=\small] at (0,\y+0.3) {\n};
-        \node[right, font=\small] at (\v,\y+0.3) {\v\%};
+        \node[right, font=\small\bfseries] at (\v*0.8,\y+0.3) {\v\%};
       }
-      \node[font=\scriptsize, gry] at (2.5,-0.5) {\% frame là ngã trong mẫu học};
+      \node[font=\scriptsize, gry] at (2.2,-0.45) {\% frame là ngã trong mẫu học};
     \end{tikzpicture}
 
-    \vspace{4mm}
-    \small \textbf{Mẫu khó}: chỗ nối, sau ngã, đi lại, dọn dẹp, mặc áo, xỏ giày, nấu ăn\\
-    \smallnote{(mẫu khó \textbf{không} chứa frame ngã nào)}
-    \column{0.5\textwidth}
+    \vspace{3mm}
+    \small
+    \begin{itemize}
+      \item \textbf{Cân bằng}: 50\% cửa sổ chứa cú ngã.
+      \item \textbf{Mẫu khó}: 20\% cửa sổ từ chỗ dễ nhầm (chỗ nối, sau ngã, đi lại, dọn dẹp, mặc áo, xỏ giày, nấu ăn) --- \textbf{không} chứa frame ngã.
+    \end{itemize}
+    \column{0.51\textwidth}
     \centering
+    \textbf{\color{blu}LightGBM lớp 1} \smallnote{(đang dùng)}
+
+    \vspace{2mm}
     \includegraphics[width=\textwidth]{figures/weights.pdf}
 
-    \small 1 frame ngã $\approx$ \textbf{100 frame thường} khi tính lỗi
+    \small
+    \begin{tabular}{lcc}
+      \toprule
+      & \% số dòng & trọng số mỗi dòng \\
+      \midrule
+      frame ngã & 1.7\% & \textbf{29.6} \\
+      frame khó & 48\% & 0.73 \\
+      frame thường & 51\% & 0.30 \\
+      \bottomrule
+    \end{tabular}
+
+    \vspace{1mm}
+    đoán sai 1 frame ngã $\approx$ sai \textbf{100 frame thường}
   \end{columns}
 \end{frame}
 
 % ================================================================ PART 5
 \section{Mô hình 3 lớp}
 
-\begin{frame}{Mô hình 3 lớp}
+\begin{frame}{Mô hình 3 lớp: tổng quan}
   \centering
   \resizebox{\textwidth}{!}{\begin{tikzpicture}[node distance=6mm]
-    \node[box=gry, text width=20mm, minimum height=16mm] (in) {Luồng radar\\\scriptsize đã tiền xử lý};
-    \node[box=blu, text width=29mm, minimum height=16mm, right=of in] (l1) {\textbf{Lớp 1}\\LightGBM\\\scriptsize chấm từng frame,\\ cắt ở ngưỡng \textbf{thấp} 0.2};
-    \node[box=org, text width=29mm, minimum height=16mm, right=of l1] (l2) {\textbf{Lớp 2}\\CNN\\\scriptsize xem lại 10 s,\\ giữ hay bỏ?};
-    \node[box=grn, text width=29mm, minimum height=16mm, right=of l2] (l3) {\textbf{Lớp 3}\\Hồi quy biên\\\scriptsize dời đầu / cuối};
-    \node[box=accent, text width=16mm, minimum height=16mm, right=of l3] (o) {File nộp};
+    \node[box=gry, text width=20mm, minimum height=18mm] (in) {Luồng radar\\\scriptsize đã tiền xử lý\\ (6, T, 88)};
+    \node[box=blu, text width=30mm, minimum height=18mm, right=of in] (l1) {\textbf{Lớp 1 --- LightGBM}\\\scriptsize chấm \textbf{từng frame}\\ cắt khoảng ở ngưỡng \textbf{thấp} 0.2};
+    \node[box=org, text width=30mm, minimum height=18mm, right=of l1] (l2) {\textbf{Lớp 2 --- CNN}\\\scriptsize xem lại \textbf{10 s} quanh khoảng\\ giữ hay bỏ?};
+    \node[box=grn, text width=30mm, minimum height=18mm, right=of l2] (l3) {\textbf{Lớp 3 --- hồi quy biên}\\\scriptsize dời biên \textbf{đầu / cuối}};
+    \node[box=accent, text width=17mm, minimum height=18mm, right=of l3] (o) {File nộp\\\scriptsize t\_start, t\_end, score};
     \foreach \a/\b in {in/l1,l1/l2,l2/l3,l3/o} \draw[arr] (\a) -- (\b);
-    \node[lbl, below=2mm of l1, text width=30mm, align=center] {“không bỏ sót”};
-    \node[lbl, below=2mm of l2, text width=30mm, align=center] {“bỏ khoảng sai”};
-    \node[lbl, below=2mm of l3, text width=30mm, align=center] {“biên chính xác”};
+    \node[lbl, below=2mm of l1, text width=32mm, align=center] {mục tiêu: \textbf{không bỏ sót}};
+    \node[lbl, below=2mm of l2, text width=32mm, align=center] {mục tiêu: \textbf{bỏ khoảng sai}};
+    \node[lbl, below=2mm of l3, text width=32mm, align=center] {mục tiêu: \textbf{biên chính xác}};
   \end{tikzpicture}}
 
-  \vspace{8mm}
-  Mỗi lớp lo \textbf{một việc}, lớp sau sửa điểm yếu của lớp trước.
+  \vspace{5mm}
+  \footnotesize
+  \begin{tabular}{p{24mm}p{50mm}p{62mm}}
+    \toprule
+    \textbf{Lớp} & \textbf{Nhận} & \textbf{Ra} \\
+    \midrule
+    1 LightGBM & 142 đặc trưng mỗi frame & xác suất ngã mỗi frame $\rightarrow$ các khoảng nghi ngờ \\
+    2 CNN & 28 đường cong trong 10 s quanh mỗi khoảng & điểm “cú ngã thật” $\rightarrow$ giữ / bỏ \\
+    3 Hồi quy biên & tín hiệu $\pm$3 s quanh mỗi biên & số giây cần dời biên đầu, biên cuối \\
+    \bottomrule
+  \end{tabular}
 \end{frame}
 
-\begin{frame}{Đặc trưng: mỗi frame “biết” chuyện 4--8 giây quanh nó}
+\begin{frame}{Vì sao cần 3 lớp, không dùng 1 mô hình?}
   \begin{columns}[c]
-    \column{0.58\textwidth}
+    \column{0.54\textwidth}
+    \small LightGBM một mình, dự đoán \textbf{chưa thấy} trên 13 luồng train (186 cú ngã):\\[3pt]
+    \footnotesize\setlength{\tabcolsep}{4pt}
+    \begin{tabular}{cccc}
+      \toprule
+      Ngưỡng & Khoảng cắt ra & Chạm cú ngã & Khoảng sai \\
+      \midrule
+      0.9 & 239 & 168 & 3 \\
+      0.5 & 268 & 177 & 18 \\
+      \textbf{0.2} & \textbf{302} & \textbf{180} & \textbf{46} \\
+      0.1 & 325 & 183 & 62 \\
+      \bottomrule
+    \end{tabular}
+
+    \vspace{3mm}
+    \small Ngưỡng \textbf{cao}: ít sai nhưng \textbf{sót}.\\ Ngưỡng \textbf{thấp}: bắt đủ nhưng \textbf{nhiều khoảng sai}.
+    \column{0.44\textwidth}
+    \begin{tikzpicture}[node distance=3mm]
+      \node[box=blu, text width=52mm] (a) {\textbf{Lớp 1} cắt ở 0.2 $\Rightarrow$ gần như \textbf{không sót}};
+      \node[box=org, text width=52mm, below=of a] (b) {\textbf{Lớp 2} nhìn kỹ từng khoảng $\Rightarrow$ \textbf{bỏ khoảng sai}};
+      \node[box=grn, text width=52mm, below=of b] (c) {Biên do LightGBM cắt thường lệch 0.3--2 s\\ $\Rightarrow$ \textbf{lớp 3} chỉnh biên};
+      \draw[arr] (a) -- (b); \draw[arr] (b) -- (c);
+    \end{tikzpicture}
+
+    \vspace{3mm}
+    \small \textbf{Chia việc}: mỗi lớp chỉ phải giỏi \textbf{một} việc.
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Một đoạn luồng đi qua 3 lớp (minh hoạ)}
+  \centering
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[x=6mm, y=14mm]
+    % probability curve
+    \draw[gry] (0,0) -- (24,0); \node[lbl, right] at (24,0) {thời gian};
+    \draw[thick, black] plot[smooth] coordinates {(0,0.05) (3,0.06) (4.5,0.15) (5.3,0.45) (6,0.3) (7,0.08) (11,0.06) (12.5,0.3) (13.3,0.95) (14.5,1.0) (15.5,0.9) (16.5,0.25) (17.5,0.06) (24,0.05)};
+    \draw[dashed, grn!70!black] (0,0.2) -- (24,0.2); \node[font=\scriptsize, grn!70!black, right] at (24,0.2) {ngưỡng 0.2};
+    \fill[accent!25] (12.8,0) rectangle (15.0,1.1); \node[font=\scriptsize, accent] at (13.9,1.2) {cú ngã thật};
+    \node[font=\scriptsize] at (5.3,0.62) {xỏ giày};
+    % layer 1 candidates
+    \node[font=\small\bfseries, anchor=east] at (-0.3,-0.45) {Lớp 1};
+    \fill[blu!60] (4.6,-0.55) rectangle (6.2,-0.35); \fill[blu!60] (12.3,-0.55) rectangle (16.8,-0.35);
+    \node[font=\scriptsize, right] at (17.2,-0.45) {2 khoảng nghi ngờ};
+    % layer 2
+    \node[font=\small\bfseries, anchor=east] at (-0.3,-0.95) {Lớp 2};
+    \draw[gry, thick] (4.6,-1.05) rectangle (6.2,-0.85); \node[font=\scriptsize, accent] at (5.4,-1.25) {điểm 0.30 $\rightarrow$ \textbf{bỏ}};
+    \fill[org!70] (12.3,-1.05) rectangle (16.8,-0.85); \node[font=\scriptsize, grn!60!black, right] at (17.2,-0.95) {điểm 0.97 $\rightarrow$ \textbf{giữ}};
+    % layer 3
+    \node[font=\small\bfseries, anchor=east] at (-0.3,-1.6) {Lớp 3};
+    \draw[gry, dashed] (12.3,-1.7) rectangle (16.8,-1.5);
+    \fill[grn!70] (12.9,-1.7) rectangle (15.1,-1.5);
+    \draw[arr, accent] (12.3,-1.85) -- (12.9,-1.85); \draw[arr, accent] (16.8,-1.85) -- (15.1,-1.85);
+    \node[font=\scriptsize, right] at (17.2,-1.6) {dời biên: khớp cú ngã thật};
+  \end{tikzpicture}}
+
+  \vspace{2mm}
+  \small Đường đen: xác suất ngã của LightGBM theo thời gian. Ví dụ minh hoạ, không phải dữ liệu thật.
+\end{frame}
+
+% ---------------------------------------------------------------- features
+\begin{frame}{Đặc trưng (1): 8 tín hiệu gốc của mỗi frame}
+  \centering
+  \small
+  \begin{tabular}{lp{48mm}p{58mm}}
+    \toprule
+    \textbf{Tín hiệu} & \textbf{Nghĩa} & \textbf{Vì sao giúp nhận ra ngã} \\
+    \midrule
+    hoạt động TB & mức thay đổi trung bình trên 88 ô & cú ngã là một đợt chuyển động mạnh \\
+    đỉnh & ô thay đổi mạnh nhất & ngã tạo phản xạ đổi rất mạnh \\
+    độ lan rộng & số ô đang hoạt động & thân người đổ $\rightarrow$ nhiều ô cùng đổi \\
+    lan rộng nhỏ nhất & độ lan rộng của radar \textbf{thấp nhất} & cả 3 radar cùng thấy $\rightarrow$ sự kiện thật \\
+    tốc độ & tâm vùng hoạt động dời nhanh cỡ nào & cú ngã đổi khoảng cách nhanh \\
+    năng lượng & tổng bình phương (log) & nhạy với đỉnh mạnh \\
+    bề rộng & từ ô gần nhất đến ô xa nhất đang hoạt động & đứng và nằm chiếm bề rộng khác nhau \\
+    chênh 3 radar & hoạt động giữa 3 radar lệch bao nhiêu & sự kiện chung hay chỉ 1 radar thấy \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{3mm}
+  Tính riêng cho kênh \textbf{hiệu frame} và kênh \textbf{EMA}. \quad \textcolor{accent}{\textbf{Không}} dùng vị trí ô tuyệt đối (đường tắt).
+\end{frame}
+
+\begin{frame}{Đặc trưng (2): ngữ cảnh thời gian quanh mỗi frame}
+  \centering
+  \begin{tikzpicture}[x=9mm]
+    \draw[gry, thick] (-1,0) -- (14,0);
+    \foreach \x/\l in {1/t$-$4\,s, 3/t$-$2\,s, 6.5/t, 10/t$+$2\,s, 12/t$+$4\,s} \node[lbl, below] at (\x,0) {\l};
+    \draw[accent, very thick] (6.5,-0.1) -- (6.5,2.3); \node[font=\scriptsize, accent] at (6.5,2.5) {frame đang xét};
+    \fill[blu!25, draw=blu] (1,0.2) rectangle (3,0.7); \node[font=\scriptsize] at (2,0.45) {trước};
+    \fill[grn!25, draw=grn] (10,0.2) rectangle (12,0.7); \node[font=\scriptsize] at (11,0.45) {sau};
+    \foreach \w/\y in {0.5/0.9, 1/1.25, 2/1.6, 4/1.95} \draw[org, thick] ({6.5-\w/2*1.75},\y) -- ({6.5+\w/2*1.75},\y) node[right, font=\scriptsize, org] {TB \w\,s};
+  \end{tikzpicture}
+
+  \vspace{3mm}
+  \small
+  \begin{tabular}{ll}
+    \toprule
+    \textbf{Đặc trưng ngữ cảnh} & \textbf{Trả lời câu hỏi} \\
+    \midrule
+    TB 0.5 / 1 / 2 / 4 s; max, độ lệch chuẩn 1 / 4 s & ở nhiều thang thời gian, hoạt động mạnh cỡ nào, có giật không \\
+    TB 2--4 s trước, 2--4 s sau & trước và sau sự kiện thế nào \\
+    sau $-$ trước, bây giờ $-$ trước & \textbf{trước động, sau tĩnh}? (dấu hiệu ngã) \\
+    bây giờ $-$ nền dài 3--8 s & đợt này nổi bật thế nào so với xung quanh \\
+    độ dốc lên / xuống, bước nhảy 1 s & bắt đầu \textbf{đột ngột} hay từ từ \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{2mm}
+  8 tín hiệu $\times$ ngữ cảnh $\times$ 2 loại kênh $=$ \textbf{134 đặc trưng}: mỗi frame “biết” chuyện 4--8 s quanh nó.
+\end{frame}
+
+\begin{frame}{Đặc trưng (3): thay đổi tư thế (+8 đặc trưng)}
+  \begin{columns}[c]
+    \column{0.55\textwidth}
     \centering
     \includegraphics[width=\textwidth]{figures/features_example.pdf}
-    \column{0.4\textwidth}
+
+    \smallnote{Một cú ngã train: năng lượng (trên) và thay đổi tư thế (dưới)}
+    \column{0.43\textwidth}
+    \small
+    \textbf{Vấn đề}: kênh đã trừ nền $\Rightarrow$ người \textbf{nằm yên} sau ngã gần như \textbf{biến mất}.
+
+    \vspace{2mm}
+    \textbf{Cách tính} (mỗi frame t, mỗi radar):
+    \begin{enumerate}
+      \item Dùng biên độ \textbf{thô} (không trừ nền).
+      \item “Ảnh” trước = TB 5--2 s trước t;\\ “ảnh” sau = TB 2--5 s sau t.
+      \item Đo hai ảnh \textbf{khác nhau} bao nhiêu (tương đối, và hình dạng).
+      \item Gộp 3 radar; làm ở 2 thang thời gian.
+    \end{enumerate}
+    \vspace{1mm}
+    Ngã: đứng $\rightarrow$ nằm $\Rightarrow$ ảnh trước $\ne$ ảnh sau.\\
+    \smallnote{Chỉ dùng \textbf{độ thay đổi}, không dùng vị trí.}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- layer 1
+\begin{frame}{Lớp 1 --- LightGBM (1): một cây quyết định}
+  \begin{columns}[c]
+    \column{0.55\textwidth}
+    \centering
+    \begin{tikzpicture}[level distance=14mm, level 1/.style={sibling distance=36mm}, level 2/.style={sibling distance=17mm}, every node/.style={font=\scriptsize}]
+      \node[box=blu] {năng lượng nay $-$ sau $>$ 1.2 ?}
+        child {node[box=blu] {3 radar cùng thấy ?}
+          child {node[box=accent] {\textbf{+2.1}} edge from parent node[left, font=\tiny] {có}}
+          child {node[box=gry] {+0.4} edge from parent node[right, font=\tiny] {không}}
+          edge from parent node[left, font=\tiny] {có}}
+        child {node[box=blu] {tốc độ $>$ 3 ?}
+          child {node[box=gry] {$-$0.3} edge from parent node[left, font=\tiny] {có}}
+          child {node[box=grn] {\textbf{$-$1.8}} edge from parent node[right, font=\tiny] {không}}
+          edge from parent node[right, font=\tiny] {không}};
+    \end{tikzpicture}
+
+    \smallnote{(ví dụ minh hoạ)}
+    \column{0.43\textwidth}
+    \small
     \begin{itemize}
-      \item \textbf{134 đặc trưng}: mức hoạt động, năng lượng, độ lan rộng, tốc độ\dots\ ở \textbf{trước / trong / sau}.
-      \item \textbf{+8 đặc trưng tư thế}: so “ảnh” radar thô 2--5 s \textbf{trước} và \textbf{sau}\\\smallnote{người nằm yên vẫn thấy được}
-      \item \textbf{Không} có vị trí tuyệt đối.
+      \item Một cây = chuỗi câu hỏi \textbf{có / không} về 142 đặc trưng.
+      \item Mỗi frame đi từ gốc xuống \textbf{một lá}; lá cho \textbf{điểm cộng} (giống ngã) hoặc \textbf{điểm trừ}.
+      \item Khi học, cây tự chọn câu hỏi nào, ngưỡng nào chia dữ liệu \textbf{tốt nhất} (giảm lỗi nhiều nhất).
     \end{itemize}
   \end{columns}
 \end{frame}
 
-\begin{frame}{Lớp 1 --- LightGBM: 400 cây cộng dồn}
-  \begin{columns}[c]
-    \column{0.45\textwidth}
-    \centering
-    \begin{tikzpicture}[level distance=12mm, level 1/.style={sibling distance=34mm}, level 2/.style={sibling distance=15mm}, every node/.style={font=\scriptsize}]
-      \node[box=blu] {năng lượng nay $-$ sau $>$ 1.2?}
-        child {node[box=blu] {3 radar cùng thấy?}
-          child {node[box=accent] {+2.1}} child {node[box=gry] {+0.4}}}
-        child {node[box=blu] {tốc độ $>$ 3?}
-          child {node[box=gry] {$-$0.3}} child {node[box=grn] {$-$1.8}}};
-    \end{tikzpicture}
+\begin{frame}{Lớp 1 --- LightGBM (2): 400 cây cộng dồn}
+  \centering
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[node distance=4mm]
+    \node[box=gry, text width=22mm] (s) {đoán ban đầu\\\scriptsize như nhau cho mọi frame};
+    \node[box=blu, text width=20mm, right=of s] (t1) {cây 1\\\scriptsize sửa lỗi\\ của đoán ban đầu};
+    \node[box=blu, text width=20mm, right=of t1] (t2) {cây 2\\\scriptsize sửa lỗi\\ còn lại};
+    \node[font=\Large, right=of t2] (dots) {$\cdots$};
+    \node[box=blu, text width=20mm, right=of dots] (t400) {cây 400};
+    \node[box=accent, text width=26mm, right=8mm of t400] (p) {\textbf{tổng điểm}\\ $\rightarrow$ xác suất 0--1\\\scriptsize (hàm sigmoid)};
+    \foreach \a/\b in {s/t1,t1/t2,t2/dots,dots/t400,t400/p} \draw[arr] (\a) -- (\b);
+  \end{tikzpicture}}
 
-    \vspace{2mm}
-    \small cây mới sửa lỗi của các cây trước\\
-    điểm = tổng 400 cây $\rightarrow$ xác suất
-    \column{0.55\textwidth}
-    \centering
-    \includegraphics[width=\textwidth]{figures/layer1_example.pdf}
-
-    \small Ngưỡng \textbf{0.2}: bắt gần hết cú ngã (train: 180/186)\\
-    \smallnote{kèm vài khoảng sai --- để lớp 2 lọc}
+  \vspace{5mm}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{Cách học} (gradient boosting)
+    \begin{enumerate}\small
+      \item Tính lỗi từng frame so với nhãn, \textbf{nhân trọng số} (frame ngã $\times$29.6).
+      \item Xây \textbf{cây mới} chuyên sửa phần lỗi đó.
+      \item Cộng vào với hệ số nhỏ 0.05 (mỗi lần sửa một ít).
+      \item Lặp 400 lần.
+    \end{enumerate}
+    \column{0.48\textwidth}
+    \textbf{Chống học thuộc}
+    \begin{itemize}\small
+      \item mỗi cây tối đa 31 lá;
+      \item mỗi lá cần $\ge$ 100 frame;
+      \item mỗi cây chỉ xem ngẫu nhiên 80\% dòng, 80\% đặc trưng.
+    \end{itemize}
+    \smallnote{Học trên mỗi frame thứ 5 của 13 luồng ($\approx$ 213 nghìn dòng).}
   \end{columns}
 \end{frame}
 
-\begin{frame}{Lớp 2 --- CNN: xem lại từng khoảng nghi ngờ}
+\begin{frame}{Lớp 1 --- LightGBM (3): từ xác suất thành khoảng nghi ngờ}
   \centering
-  \begin{tikzpicture}[node distance=5mm]
-    \node[box=gry, text width=24mm, minimum height=20mm] (w) {\textbf{10 s quanh khoảng}\\\scriptsize 28 đường cong:\\ hoạt động, năng lượng,\\ tư thế, xác suất lớp 1};
-    \node[box=org, text width=24mm, minimum height=20mm, right=of w] (c) {\textbf{3 lớp tích chập}\\\scriptsize bộ lọc trượt theo thời gian\\ học mẫu hình\\ “va chạm rồi nằm yên”};
-    \node[box=org, text width=18mm, minimum height=20mm, right=of c] (p) {\textbf{Gộp}\\\scriptsize TB + lớn nhất\\ trên 10 s};
-    \node[box=org, text width=18mm, minimum height=20mm, right=of p] (s) {\textbf{Điểm CNN}\\\scriptsize 0 -- 1};
-    \foreach \a/\b in {w/c,c/p,p/s} \draw[arr] (\a) -- (\b);
-  \end{tikzpicture}
+  \includegraphics[width=0.82\textwidth]{figures/layer1_example.pdf}
 
-  \vspace{6mm}
-  \begin{tikzpicture}
-    \node[box=accent, text width=105mm] {\large \textbf{Giữ khoảng nếu} \quad $\dfrac{\text{điểm LightGBM} + \text{điểm CNN}}{2} \ge 0.75$};
+  \vspace{2mm}
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[node distance=4mm]
+    \node[box=blu, text width=27mm] (a) {\textbf{1. Làm mượt}\\\scriptsize TB trượt 0.5 s};
+    \node[box=blu, text width=31mm, right=of a] (b) {\textbf{2. Ngưỡng kép}\\\scriptsize đỉnh $\ge$ \textbf{0.2}, mở biên tới chỗ còn $\ge$ 0.1};
+    \node[box=blu, text width=27mm, right=of b] (c) {\textbf{3. Gộp}\\\scriptsize 2 đoạn cách $<$ 0.8 s};
+    \node[box=blu, text width=27mm, right=of c] (d) {\textbf{4. Bỏ}\\\scriptsize đoạn ngắn $<$ 0.6 s};
+    \foreach \x/\y in {a/b,b/c,c/d} \draw[arr] (\x) -- (\y);
+  \end{tikzpicture}}
+
+  \vspace{1mm}
+  \small Ngưỡng 0.2 chọn trên train: chạm \textbf{180/186} cú ngã, kèm 46 khoảng sai để lớp 2 lọc.
+\end{frame}
+
+% ---------------------------------------------------------------- layer 2
+\begin{frame}{Lớp 2 --- CNN (1): nhìn gì?}
+  \centering
+  \begin{tikzpicture}[x=6mm, y=4.2mm]
+    \draw[blu, thick] (0,0) rectangle (20,7);
+    \fill[accent!25] (8.5,0) rectangle (11.5,7); \node[font=\scriptsize, accent] at (10,7.5) {khoảng nghi ngờ (ở giữa)};
+    \foreach \y/\n in {6.4/hoạt động TB $\times$ 6 kênh, 5.4/đỉnh $\times$ 6, 4.4/tỉ lệ ô hoạt động $\times$ 6, 3.4/năng lượng $\times$ 2, 2.4/tư thế $\times$ 6, 1.4/xác suất lớp 1, 0.5/kênh đánh dấu khoảng} {
+      \node[font=\scriptsize, anchor=east] at (-0.2,\y) {\n};
+      \draw[gry!80!black] plot[smooth, domain=0.3:19.7, samples=60] (\x, {\y + 0.12*sin(\x*55+\y*90) + 0.45*exp(-((\x-10)^2)/1.2)});
+    }
+    \draw[decorate, decoration={brace, amplitude=5pt, mirror}] (0,-0.3) -- (20,-0.3) node[midway, below=5pt, font=\small] {10 giây, 25 điểm / giây = 250 bước};
   \end{tikzpicture}
 
   \vspace{3mm}
-  \small Hai “giám khảo” nhìn theo hai cách. Train: 3 mạng (3 seed), học trên \textbf{khoảng lớp 1 cắt ra + mẫu âm khó}.
+  \small \textbf{28 đường cong} theo thời gian. Khoảng nghi ngờ luôn \textbf{ở giữa} $\Rightarrow$ thấy đủ $\approx$ 4 s trước và sau.\\
+  \smallnote{Mọi đường cong được chuẩn hoá bằng thống kê train. Không có vị trí ô tuyệt đối.}
 \end{frame}
 
-\begin{frame}{Lớp 3 --- hồi quy biên: dời đầu và cuối}
-  \centering
-  \includegraphics[width=0.78\textwidth]{figures/layer3_example.pdf}
-
-  \vspace{2mm}
-  \begin{columns}[T]
-    \column{0.48\textwidth}
-    \small 2 LightGBM hồi quy: đoán \textbf{số giây cần dời}\\ biên đầu, biên cuối (tối đa $\pm$3 s)
-    \column{0.48\textwidth}
-    \small Nhìn $\pm$3 s quanh mỗi biên: xác suất lớp 1, năng lượng\\
-    \smallnote{không thêm/bớt cú ngã, chỉ làm biên chặt hơn}
+\begin{frame}{Lớp 2 --- CNN (2): tích chập hoạt động thế nào}
+  \begin{columns}[c]
+    \column{0.52\textwidth}
+    \centering
+    \begin{tikzpicture}[x=5mm, y=7mm]
+      \draw[gry] (0,0) -- (16,0);
+      \draw[thick] plot[smooth] coordinates {(0,0.3) (3,0.35) (5,0.4) (6,1.8) (6.8,2.0) (7.6,0.6) (9,0.25) (12,0.2) (16,0.2)};
+      \node[font=\scriptsize, anchor=west] at (0,2.4) {năng lượng};
+      \draw[org, very thick] (5.3,-0.2) rectangle (8.3,2.25); \node[font=\scriptsize, org] at (6.8,-0.6) {bộ lọc};
+      \draw[arr, org] (8.6,1.2) -- (10.2,1.2);
+      \draw[gry] (0,-2.6) -- (16,-2.6);
+      \draw[thick, org] plot[smooth] coordinates {(0,-2.5) (5,-2.45) (6.5,-1.0) (7.5,-1.4) (9,-2.5) (16,-2.5)};
+      \node[font=\scriptsize, org, anchor=west] at (0,-1.4) {mức “giống mẫu hình”};
+    \end{tikzpicture}
+    \column{0.46\textwidth}
+    \small
+    \begin{itemize}
+      \item \textbf{Bộ lọc} = một mẫu hình ngắn (vài trăm ms) mạng \textbf{tự học}.
+      \item Trượt dọc 10 s, ở mỗi chỗ cho biết đoạn đó \textbf{giống mẫu hình} bao nhiêu.
+      \item \textbf{3 lớp tích chập} nối nhau (32 $\rightarrow$ 64 $\rightarrow$ 64 bộ lọc): lớp sau ghép mẫu ngắn thành mẫu dài,\\ vd. “bật mạnh” + “tắt hẳn” $\rightarrow$ “\textbf{va chạm rồi nằm yên}”.
+      \item \textbf{Gộp}: TB và lớn nhất trên 10 s $\rightarrow$ “mẫu hình có xuất hiện không, mạnh cỡ nào”.
+      \item \textbf{Lớp ra} $\rightarrow$ điểm 0--1 “đây là cú ngã thật”.
+    \end{itemize}
   \end{columns}
 \end{frame}
 
-\begin{frame}{Đánh giá mà không tự lừa mình}
+\begin{frame}{Lớp 2 --- CNN (3): học từ đâu?}
+  \centering
+  \small
+  \begin{tabular}{p{82mm}cc}
+    \toprule
+    \textbf{Nguồn mẫu} (đều trên 13 luồng train) & \textbf{Nhãn} & \textbf{Số mẫu} \\
+    \midrule
+    Khoảng LightGBM cắt ra (dự đoán \textbf{chưa thấy}) trùng cú ngã & 1 & 181 \\
+    Mỗi cú ngã thật $\times$ 5, dịch biên ngẫu nhiên $\pm$1 s & 1 & 930 \\
+    Khoảng LightGBM cắt ra \textbf{không} chạm cú ngã (\textbf{âm khó}) & 0 & 152 \\
+    Lúc chuyển động mạnh, cách cú ngã $\ge$ 3 s & 0 & 1\,300 \\
+    Khoảng ngẫu nhiên, cách cú ngã $\ge$ 3 s & 0 & 520 \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{4mm}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{Nhãn}: 1 nếu trùng cú ngã (tIoU $\ge$ 0.1), 0 nếu không chạm cú ngã nào.\\
+    \smallnote{Biên để lớp 3 lo, nên chỉ hỏi “có cú ngã ở đây không”.}
+    \column{0.48\textwidth}
+    \textbf{Chống học thuộc}: mỗi lần học, cửa sổ dịch ngẫu nhiên $\pm$0.5 s, cộng nhiễu, đôi khi \textbf{tắt 1 radar}; dropout 0.3; train \textbf{3 mạng} (3 seed), lấy trung bình.
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Lớp 2 --- CNN (4): giữ hay bỏ?}
+  \centering
+  \begin{tikzpicture}
+    \node[box=accent, text width=118mm] {\Large \textbf{Giữ} nếu \quad $\dfrac{\text{xác suất LightGBM} + \text{điểm CNN}}{2} \ge 0.75$\\[2pt]\small(xác suất LightGBM = đỉnh của xác suất đã làm mượt trong khoảng; 0.75 chọn trên train)};
+  \end{tikzpicture}
+
+  \vspace{4mm}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Vì sao lấy trung bình 2 điểm?}
+    \begin{itemize}\small
+      \item Hai “giám khảo” nhìn theo 2 cách: LightGBM xem đặc trưng tính sẵn, CNN xem \textbf{hình dạng 10 s}.
+      \item Một bên chấm sai thì bên kia kéo lại.
+    \end{itemize}
+    \smallnote{Ví dụ val: LightGBM 1.00, CNN 0.60 $\rightarrow$ TB 0.80 $\rightarrow$ \textbf{giữ} (đúng là cú ngã).}
+    \column{0.47\textwidth}
+    \small Trên train (dự đoán chưa thấy):\\[2pt]
+    \begin{tabular}{lcc}
+      \toprule
+      Giữ theo & giữ đúng & giữ nhầm \\
+      \midrule
+      chỉ LightGBM & 174/181 & 9/50 \\
+      chỉ CNN & 176/181 & 7/50 \\
+      \textbf{TB hai điểm} & \textbf{177/181} & \textbf{6/50} \\
+      \bottomrule
+    \end{tabular}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- layer 3
+\begin{frame}{Lớp 3 --- hồi quy biên (1): vì sao cần chỉnh biên?}
+  \centering
+  \begin{tikzpicture}[x=10mm]
+    \draw[gry] (-0.5,0) -- (6.5,0);
+    \foreach \x/\l in {0/100,1/101,2/102,3/103,4/104} \node[lbl, below] at (\x+0.5,0) {\l\,s};
+    \fill[accent!70] (0.5,0.3) rectangle (2.5,0.6); \node[right, font=\small] at (6.6,0.45) {cú ngã thật 100.0--102.0};
+    \fill[gry!70] (1.1,0.9) rectangle (3.6,1.2); \node[right, font=\small] at (6.6,1.05) {sau lớp 2: 100.6--103.1 \quad tIoU \textbf{0.45}};
+    \fill[grn!70] (0.6,1.5) rectangle (2.7,1.8); \node[right, font=\small] at (6.6,1.65) {sau lớp 3: 100.1--102.2 \quad tIoU \textbf{0.86}};
+    \draw[arr, accent] (1.1,1.35) -- (0.6,1.35); \draw[arr, accent] (3.6,1.35) -- (2.7,1.35);
+  \end{tikzpicture}
+
+  \vspace{5mm}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Biên do LightGBM cắt thường lệch}, vì:
+    \begin{itemize}\small
+      \item xác suất lên muộn / sớm hơn cú ngã thật;
+      \item làm mượt 0.5 s làm khoảng \textbf{phình ra};
+      \item đặc trưng ngữ cảnh còn “nóng” sau cú ngã.
+    \end{itemize}
+    \column{0.47\textwidth}
+    \textbf{Hậu quả}: lệch 0.5 s với cú ngã 2 s đã mất nhiều tIoU $\Rightarrow$ trượt ở mức \textbf{0.5}, \textbf{0.7}.
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Lớp 3 --- hồi quy biên (2): hoạt động thế nào?}
+  \centering
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[node distance=6mm]
+    \node[box=gry, text width=40mm, minimum height=20mm] (in) {\textbf{Nhìn quanh mỗi biên}\\\scriptsize $\pm$3 s, mỗi 0.1 s (61 điểm):\\ xác suất lớp 1,\\ năng lượng hiệu frame, EMA\\ + độ dài khoảng, vị trí đỉnh};
+    \node[box=grn, text width=34mm, minimum height=9mm, right=10mm of in, yshift=6mm] (s) {\textbf{LightGBM A}\\\scriptsize đoán $\Delta$ đầu (giây)};
+    \node[box=grn, text width=34mm, minimum height=9mm, right=10mm of in, yshift=-6mm] (e) {\textbf{LightGBM B}\\\scriptsize đoán $\Delta$ cuối (giây)};
+    \node[box=accent, text width=34mm, minimum height=20mm, right=10mm of s, yshift=-6mm] (o) {\textbf{Biên mới}\\\scriptsize đầu $+ \Delta$đầu\\ cuối $+ \Delta$cuối\\ (tối đa $\pm$3 s)};
+    \draw[arr] (in) -- (s); \draw[arr] (in) -- (e); \draw[arr] (s) -- (o); \draw[arr] (e) -- (o);
+  \end{tikzpicture}}
+
+  \vspace{4mm}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{Học từ đâu} (train):
+    \begin{itemize}\small
+      \item khoảng LightGBM cắt ra (chưa thấy) trùng cú ngã: đáp án = biên thật $-$ biên đã cắt;
+      \item mỗi cú ngã thật $\times$20, biên dịch ngẫu nhiên $\pm$2.5 s $\Rightarrow$ gặp đủ kiểu lệch.
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{Chi tiết}
+    \begin{itemize}\small
+      \item cùng cơ chế cây như lớp 1, nhưng lá chứa \textbf{số giây cần dời};
+      \item hàm lỗi \textbf{Huber}: vài nhãn lệch nhiều không kéo lệch cả mô hình (nhãn tự lệch $\pm$0.5--1 s).
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Lớp 3 --- hồi quy biên (3): ví dụ và tác dụng}
+  \begin{columns}[c]
+    \column{0.58\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/layer3_example.pdf}
+
+    \smallnote{Một cú ngã train (dự đoán chưa thấy)}
+    \column{0.4\textwidth}
+    \small Trên val (seed 0):\\[2pt]
+    \begin{tabular}{lcc}
+      \toprule
+      & trước & \textbf{sau lớp 3} \\
+      \midrule
+      F1 @0.1 & 0.954 & 0.954 \\
+      F1 @0.5 & 0.708 & \textbf{0.785} \\
+      lệch biên đầu & 0.38 s & \textbf{0.23 s} \\
+      lệch biên cuối & 0.52 s & \textbf{0.19 s} \\
+      \bottomrule
+    \end{tabular}
+
+    \vspace{2mm}
+    Không thêm / bớt cú ngã (F1@0.1 giữ nguyên), chỉ làm \textbf{biên chặt hơn}.
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- evaluation
+\begin{frame}{Đánh giá (1): kiểm tra chéo theo luồng}
   \centering
   \begin{tikzpicture}[x=6.5mm, y=5mm]
     \foreach \r in {0,...,3} {
@@ -854,15 +1218,41 @@
   \begin{columns}[T]
     \column{0.48\textwidth}
     \begin{itemize}
-      \item \textbf{Kiểm tra chéo theo luồng} trên train: chọn ngưỡng, so cấu hình.
-      \item Lớp sau học trên dự đoán \textbf{chưa thấy} của lớp trước.
+      \item Chia theo \textbf{luồng}, không theo frame: frame liền nhau gần như giống hệt $\Rightarrow$ chia theo frame sẽ cho điểm ảo.
+      \item Ghép 13 phần “chưa thấy” $\rightarrow$ chọn mọi ngưỡng.
     \end{itemize}
     \column{0.48\textwidth}
     \begin{itemize}
-      \item \textbf{3 seed} để biết dao động ngẫu nhiên.
-      \item Val: train trên đủ 13 luồng rồi chấm.
+      \item Lặp \textbf{3 seed} để biết dao động ngẫu nhiên.
+      \item Val: train cả 3 lớp trên đủ 13 luồng rồi chấm.
     \end{itemize}
   \end{columns}
+\end{frame}
+
+\begin{frame}{Đánh giá (2): vì sao lớp sau học trên dự đoán “chưa thấy”}
+  \centering
+  \begin{tikzpicture}[node distance=4mm]
+    \node[box=accent, text width=58mm, minimum height=22mm] (bad) {\textbf{Nếu học trên dự đoán “đã thấy”}\\[2pt]\small LightGBM chấm chính dữ liệu nó đã học $\Rightarrow$ gần như \textbf{hoàn hảo} (AP 1.0)\\ $\Rightarrow$ CNN, lớp 3 học với đầu vào \textbf{quá đẹp}\\ $\Rightarrow$ gặp dữ liệu mới thì \textbf{lạc}};
+    \node[box=grn, text width=58mm, minimum height=22mm, right=8mm of bad] (good) {\textbf{Học trên dự đoán “chưa thấy”}\\[2pt]\small mỗi luồng do LightGBM \textbf{không học luồng đó} chấm (AP $\approx$ 0.80)\\ $\Rightarrow$ đầu vào \textbf{giống thật}\\ $\Rightarrow$ lớp sau học đúng kiểu lỗi sẽ gặp};
+  \end{tikzpicture}
+
+  \vspace{6mm}
+  \small Ví dụ: CNN học được rằng LightGBM hay chấm cao ở \textbf{chỗ nối} và \textbf{xỏ giày} --- vì nó thấy những lỗi \textbf{thật} của LightGBM.
+\end{frame}
+
+\begin{frame}{Tóm tắt mô hình}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{p{22mm}p{34mm}p{40mm}p{40mm}}
+    \toprule
+    \textbf{Lớp} & \textbf{Câu hỏi} & \textbf{Cơ chế} & \textbf{Nếu bỏ lớp này} \\
+    \midrule
+    \color{blu}\textbf{1. LightGBM} & frame này có giống ngã? $\rightarrow$ cắt khoảng & 400 cây cộng dồn, mỗi cây sửa lỗi cây trước & không có khoảng nào để xét \\[3pt]
+    \color{org}\textbf{2. CNN} & khoảng này có phải cú ngã thật? & bộ lọc tích chập học mẫu hình 10 s; giữ theo TB với lớp 1 & phải cắt ở ngưỡng cao $\Rightarrow$ sót nhiều hơn (F1@0.1 val: 0.924 thay vì 0.949) \\[3pt]
+    \color{grn}\textbf{3. Hồi quy biên} & bắt đầu, kết thúc lúc nào? & 2 LightGBM hồi quy đoán số giây cần dời & biên lệch gấp $\approx$2 lần; F1@0.5 val 0.785 $\rightarrow$ 0.708 \\
+    \bottomrule
+  \end{tabular}
 \end{frame}
 
 % ================================================================ PART 6
