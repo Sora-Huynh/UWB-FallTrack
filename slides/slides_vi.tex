@@ -1,0 +1,670 @@
+% Slides (Vietnamese): problem, dataset, preprocessing, shortcuts, windowing and the three-layer model.
+% Build:  cd slides && xelatex slides_vi.tex && xelatex slides_vi.tex
+% Figures: python slides/make_figures.py (own figures) and slides/figures/team (copied from report/figures on develop).
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage{fontspec}
+\setmainfont{lmroman10-regular.otf}[BoldFont=lmroman10-bold.otf, ItalicFont=lmroman10-italic.otf]
+\setsansfont{lmsans10-regular.otf}[BoldFont=lmsans10-bold.otf, ItalicFont=lmsans10-oblique.otf]
+\setmonofont{lmmono10-regular.otf}
+\usepackage[vietnamese]{babel}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric,decorations.pathreplacing}
+
+\usetheme{default}
+\definecolor{accent}{HTML}{C0392B}
+\definecolor{blu}{HTML}{2E86C1}
+\definecolor{grn}{HTML}{229954}
+\definecolor{org}{HTML}{E67E22}
+\definecolor{gry}{HTML}{7F8C8D}
+\definecolor{lgry}{HTML}{ECF0F1}
+\setbeamercolor{frametitle}{fg=accent}
+\setbeamercolor{title}{fg=accent}
+\setbeamercolor{structure}{fg=blu}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill\scriptsize\color{gry}\insertframenumber/\inserttotalframenumber\hspace{3mm}\vspace{2mm}}
+\setbeamertemplate{itemize items}[circle]
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+
+\tikzset{
+  box/.style={draw=#1!70!black, fill=#1!12, rounded corners=3pt, align=center, inner sep=4pt, font=\small},
+  box/.default=blu,
+  arr/.style={-{Stealth[length=2.5mm]}, thick, gry!70!black},
+  lbl/.style={font=\scriptsize, text=gry!80!black},
+}
+\newcommand{\bigmsg}[1]{{\Large\bfseries\color{accent}#1}}
+\newcommand{\smallnote}[1]{{\footnotesize\color{gry}#1}}
+
+\title{UWB-FallTrack: phát hiện và định vị té ngã\\bằng radar UWB}
+\subtitle{Từ tiền xử lý đến mô hình 3 lớp}
+\author{Huỳnh Hữu Duy}
+\institute{ABC Challenge 2027 --- Trường ĐH Bách khoa TP.HCM}
+\date{29/10/2026}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% ---------------------------------------------------------------- roadmap
+\begin{frame}{Nội dung}
+  \centering
+  \begin{tikzpicture}[node distance=4mm]
+    \node[box=gry, minimum width=26mm, minimum height=14mm] (a) {\textbf{1}\\Bài toán\\\& dữ liệu};
+    \node[box=blu, minimum width=26mm, minimum height=14mm, right=of a] (b) {\textbf{2}\\Tiền xử lý};
+    \node[box=accent, minimum width=26mm, minimum height=14mm, right=of b] (c) {\textbf{3}\\Học đường tắt\\\& cách tránh};
+    \node[box=org, minimum width=26mm, minimum height=14mm, right=of c] (d) {\textbf{4}\\Windowing};
+    \node[box=grn, minimum width=26mm, minimum height=14mm, right=of d] (e) {\textbf{5}\\Mô hình\\3 lớp};
+    \node[box=accent, minimum width=26mm, minimum height=14mm, below=12mm of c] (f) {\textbf{6}\\Kết quả};
+    \foreach \x/\y in {a/b, b/c, c/d, d/e} \draw[arr] (\x) -- (\y);
+    \draw[arr] (e.south) |- (f.east);
+  \end{tikzpicture}
+\end{frame}
+
+% ================================================================ PART 1
+\section{Bài toán và dữ liệu}
+
+\begin{frame}{Bài toán: tìm cú ngã trong một luồng radar dài}
+  \centering
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}
+    % room
+    \draw[thick, gry] (0,0) rectangle (3.2,2.4);
+    \node[lbl] at (1.6,2.65) {căn hộ $\approx$ 40 m\textsuperscript{2}};
+    \foreach \p in {(0,1.9),(3.2,1.2),(1.0,0)} \fill[blu] \p circle (0.12);
+    \node[font=\scriptsize, blu] at (-0.15,2.25) {radar};
+    \draw[fill=accent!25, draw=accent] (1.6,0.9) ellipse (0.45 and 0.22);
+    \node[font=\scriptsize] at (1.6,0.9) {ngã};
+    % stream
+    \draw[arr] (3.5,1.2) -- (4.3,1.2);
+    \node[box=gry, text width=58mm] (s) at (7.4,1.2) {\textbf{1 luồng liên tục} (30 phút, 50 frame/giây)\\[2pt]
+      \tikz{\draw[gry, thick] (0,0) -- (5.2,0); \foreach \x in {0.9,2.6,4.3} \fill[accent] (\x,-0.12) rectangle ++(0.12,0.24);}\\[-1pt]
+      {\scriptsize sinh hoạt ... \textcolor{accent}{ngã} ... sinh hoạt ... \textcolor{accent}{ngã} ...}};
+    \draw[arr] (10.5,1.2) -- (11.2,1.2);
+    \node[box=accent, text width=30mm] at (13.0,1.2) {\textbf{Đầu ra}\\[2pt]\scriptsize
+      \texttt{t\_start  t\_end  score}\\ \texttt{\ 31.2 \ \ 33.0 \ \ 0.97}\\ \texttt{102.5 \ 104.1 \ \ 0.88}\\ \dots};
+  \end{tikzpicture}}
+
+  \vspace{6mm}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \begin{itemize}
+      \item Đầu vào: chỉ có \textbf{tín hiệu radar}.
+      \item Không biết trước có \textbf{bao nhiêu} cú ngã.
+    \end{itemize}
+    \column{0.48\textwidth}
+    \begin{itemize}
+      \item Mỗi cú ngã: \textbf{bắt đầu} khi người đổ xuống, \textbf{kết thúc} khi đã nằm yên.
+      \item Dài trung bình \textbf{$\approx$ 1.8 giây}.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Vì sao khó?}
+  \centering
+  \begin{tikzpicture}[every node/.style={box=gry, minimum width=45mm, minimum height=17mm, text width=42mm}]
+    \node at (0,2.1)  {\textbf{\color{accent}Sự kiện rất hiếm}\\\small chỉ 1.6\% số frame là ngã};
+    \node at (5,2.1)  {\textbf{\color{accent}Hoạt động dễ nhầm}\\\small ngồi xuống, nằm ngủ, cúi xỏ giày};
+    \node at (10,2.1) {\textbf{\color{accent}Biên không chắc}\\\small nhãn lệch $\pm$0.5--1 s, cú ngã chỉ $\approx$ 2 s};
+    \node at (0,0)    {\textbf{\color{accent}Chỗ nối nhân tạo}\\\small luồng ghép từ nhiều bản ghi};
+    \node at (5,0)    {\textbf{\color{accent}Bản ghi yếu}\\\small một số cú ngã bị gắn cờ, không chấm};
+    \node at (10,0)   {\textbf{\color{accent}Người mới}\\\small train / val / test là người khác nhau};
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Cách chấm điểm: tIoU và F1}
+  \centering
+  \begin{tikzpicture}[x=9mm]
+    \draw[gry] (0,0) -- (12,0);
+    \foreach \x in {0,2,...,12} \node[lbl, below] at (\x,0) {\x\,s};
+    \fill[accent!70] (3,0.5) rectangle (7,0.8);   \node[right, font=\small] at (12.2,0.65) {cú ngã thật};
+    \fill[blu!70]    (4,1.1) rectangle (9,1.4);   \node[right, font=\small] at (12.2,1.25) {dự đoán};
+    \draw[decorate, decoration={brace, amplitude=4pt}] (4,1.55) -- (7,1.55) node[midway, above=3pt, font=\small] {giao = 3 s};
+    \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (3,0.35) -- (9,0.35) node[midway, below=3pt, font=\small] {hợp = 6 s};
+  \end{tikzpicture}
+
+  \vspace{4mm}
+  {\large tIoU $=\dfrac{\text{giao}}{\text{hợp}} = \dfrac{3}{6} = 0.5$}
+
+  \vspace{4mm}
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    \begin{itemize}
+      \item Dự đoán \textbf{đúng} nếu tIoU $\ge$ ngưỡng.
+      \item \textbf{F1 TB} = trung bình F1 ở tIoU \textbf{0.1, 0.3, 0.5}.
+      \item Cú ngã gắn cờ: vùng bỏ qua.
+    \end{itemize}
+    \column{0.49\textwidth}
+    \small Baseline của BTC (trên val):\\[2pt]
+    \begin{tabular}{lc}
+      \toprule
+      Baseline & F1 TB \\
+      \midrule
+      Ngưỡng năng lượng (EMA 3 s) & 0.315 \\
+      Hồi quy logistic, cửa sổ 4 s & 0.258 \\
+      \bottomrule
+    \end{tabular}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Dữ liệu: nguồn gốc}
+  \begin{columns}[c]
+    \column{0.42\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \draw[thick, gry] (0,0) rectangle (4.6,3.4);
+      \draw[gry] (2.6,0) -- (2.6,1.6); \draw[gry] (0,2.2) -- (1.6,2.2);
+      \foreach \p/\n in {(0,2.9)/29171,(4.6,1.6)/29444,(1.4,0)/30722} {\fill[blu] \p circle (0.13); }
+      \node[lbl, blu] at (0.8,3.15) {radar};
+      \foreach \p in {(1.2,1.2),(3.5,2.6),(3.6,0.7)} \draw[fill=accent!25, draw=accent] \p ellipse (0.42 and 0.2);
+      \node[font=\scriptsize, accent] at (2.3,1.0) {tấm đệm};
+      \node[lbl] at (2.3,-0.35) {căn hộ LIARA (UQAC), $\approx$ 40 m\textsuperscript{2}};
+    \end{tikzpicture}
+    \column{0.55\textwidth}
+    \begin{itemize}
+      \item 3 radar UWB \textbf{XeThru X4M200} gắn tường, \textbf{50 frame/giây}.
+      \item Mỗi frame: \textbf{368 số} mỗi radar\\\smallnote{= 184 khoảng cách $\times$ (thành phần I, Q)}.
+    \end{itemize}
+    \vspace{2mm}
+    \begin{tikzpicture}
+      \node[box=accent, text width=28mm] (f) {\textbf{Kho té ngã}\\\scriptsize 4 kiểu ngã Chute01--04\\ trên tấm đệm, \textbf{3 vị trí cố định}\\ 3 bộ dữ liệu};
+      \node[box=grn, text width=28mm, right=4mm of f] {\textbf{Kho sinh hoạt}\\\scriptsize 15 hoạt động: nấu ăn, đọc sách, đi lại, xỏ giày, ngủ, \dots};
+    \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Dữ liệu: các luồng được ghép từ nhiều đoạn}
+  \centering
+  \begin{tikzpicture}[x=10mm]
+    \foreach \a/\b/\c/\t in {0/2.6/grn/đọc sách, 2.4/4.4/accent/té ngã, 4.2/7.2/grn/nấu ăn, 7.0/9.0/accent/té ngã, 8.8/11.5/grn/đi lại} {
+      \fill[\c!25, draw=\c] (\a,0) rectangle (\b,0.7); \node[font=\scriptsize] at ({(\a+\b)/2},0.35) {\t}; }
+    \foreach \x in {2.5,4.3,7.1,8.9} {\draw[org, very thick] (\x,-0.15) -- (\x,0.85);}
+    \node[font=\scriptsize, org] at (4.3,1.1) {chỗ nối (trộn 0.2 s)};
+    \fill[accent] (3.2,-0.35) rectangle (3.6,-0.2); \node[font=\scriptsize, accent, right] at (3.6,-0.28) {cú ngã có nhãn};
+  \end{tikzpicture}
+
+  \vspace{5mm}
+  \begin{tabular}{lcccc}
+    \toprule
+    Tập & Luồng & Thời lượng & Cú ngã \textbf{được chấm} & Cú ngã gắn cờ \\
+    \midrule
+    Train & 13 & 6.2 giờ & \textbf{186} & 173 \\
+    Validation & 5 & 2.0 giờ & \textbf{67} & 52 \\
+    Test (BTC giữ) & 5 & --- & --- & --- \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{3mm}
+  \smallnote{Vị trí các đoạn và chỗ nối (\texttt{streams\_composition.csv}) chỉ có ở train/val \textbf{để phân tích} --- test không có.}
+\end{frame}
+
+\begin{frame}{Một luồng trông như thế nào}
+  \centering
+  \includegraphics[width=\textwidth]{figures/stream_timeline.pdf}
+
+  \vspace{2mm}
+  Cú ngã (\textcolor{accent}{đỏ}) rất ngắn, chìm giữa sinh hoạt và rất nhiều \textcolor{org}{chỗ nối}.
+\end{frame}
+
+\begin{frame}{Quy tắc dùng dữ liệu}
+  \centering
+  \begin{tikzpicture}
+    \node[box=blu, minimum width=55mm, minimum height=22mm, text width=52mm] (t) {\textbf{13 luồng train}\\[2pt]\small tiền xử lý, phân tích,\\ chọn đặc trưng, train,\\ \textbf{chọn mọi ngưỡng}};
+    \node[box=org, minimum width=40mm, minimum height=22mm, text width=37mm, right=10mm of t] (v) {\textbf{5 luồng val}\\[2pt]\small chỉ để \textbf{kiểm định}\\ mô hình cuối};
+    \node[box=gry, minimum width=32mm, minimum height=22mm, text width=29mm, right=10mm of v] (s) {\textbf{Test}\\[2pt]\small BTC chấm};
+    \draw[arr] (t) -- (v); \draw[arr] (v) -- (s);
+  \end{tikzpicture}
+
+  \vspace{6mm}
+  \bigmsg{Không dùng val để chọn bất cứ thứ gì trong quá trình làm.}
+\end{frame}
+
+% ================================================================ PART 2
+\section{Tiền xử lý}
+
+\begin{frame}{Tiền xử lý: 4 bước}
+  \centering
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[node distance=5mm]
+    \node[box=gry, text width=19mm] (r) {CIR thô\\\scriptsize (3, T, 368)};
+    \node[box=blu, text width=22mm, right=of r] (s1) {\textbf{1. Frame lặp}\\\scriptsize nội suy};
+    \node[box=blu, text width=24mm, right=of s1] (s2) {\textbf{2. Loại nền}\\\scriptsize hiệu frame\\ + EMA 1 s};
+    \node[box=blu, text width=24mm, right=of s2] (s3) {\textbf{3. Biên độ I/Q}\\\scriptsize cắt + gộp range};
+    \node[box=blu, text width=22mm, right=of s3] (s4) {\textbf{4. Log}\\\scriptsize chuẩn hoá\\ (thống kê train)};
+    \node[box=grn, text width=20mm, right=of s4] (o) {Đặc trưng\\\scriptsize (6, T, 88)};
+    \foreach \a/\b in {r/s1,s1/s2,s2/s3,s3/s4,s4/o} \draw[arr] (\a) -- (\b);
+  \end{tikzpicture}}
+
+  \vspace{8mm}
+  \begin{tikzpicture}
+    \node[box=lgry, draw=gry, text width=110mm] {\centering 6 kênh = 3 radar $\times$ 2 cách loại nền \quad|\quad 88 ô khoảng cách \quad|\quad 50 frame/giây};
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Bước 1: 26\% frame là bản sao của frame trước}
+  \centering
+  \includegraphics[height=0.56\textheight, width=0.92\textwidth, keepaspectratio]{figures/team/interpolation.pdf}
+
+  \vspace{1mm}
+  \begin{tikzpicture}
+    \node[box=accent, text width=50mm] (a) {\small radar đo $\approx$ 37 Hz, ghi lên lưới 50 Hz\\ $\Rightarrow$ frame lặp, tín hiệu \textbf{bậc thang}};
+    \node[box=grn, text width=46mm, right=8mm of a] (b) {\small thay bản sao bằng \textbf{nội suy tuyến tính}\\ AUC theo frame: 0.78 $\to$ \textbf{0.91}};
+    \draw[arr] (a) -- (b);
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Bước 2: loại nền tĩnh (tường, đồ đạc)}
+  \begin{columns}[c]
+    \column{0.5\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/team/step_response.pdf}
+    \smallnote{Phản ứng khi nền đổi đột ngột (vd. ở chỗ nối)}
+    \column{0.48\textwidth}
+    \begin{tikzpicture}[node distance=4mm]
+      \node[box=blu, text width=50mm] (d) {\textbf{Hiệu frame}: frame này $-$ frame trước\\\small$\rightarrow$ cái gì \textbf{đang chuyển động}};
+      \node[box=org, text width=50mm, below=of d] (e) {\textbf{EMA 1 s}: frame $-$ nền TB vài giây\\\small$\rightarrow$ cái gì \textbf{vừa thay đổi}};
+    \end{tikzpicture}
+
+    \vspace{3mm}
+    \small Hiệu frame = đầu vào chính\\ EMA = đầu vào phụ \smallnote{(nhạy với chỗ nối)}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Bước 3--4: biên độ, cắt range, nén log}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/team/range_crop.pdf}
+
+    \small $|z|=\sqrt{I^2+Q^2}$\quad 184 $\to$ \textbf{88} ô\\\smallnote{bỏ các ô ở mép, gộp từng cặp}
+    \column{0.5\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/team/log_norm.pdf}
+
+    \small biên độ trải \textbf{5 bậc độ lớn} $\to$ $\log$\\\smallnote{chuẩn hoá bằng thống kê của train}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Kết quả tiền xử lý}
+  \centering
+  \includegraphics[width=\textwidth]{figures/raw_vs_processed.pdf}
+
+  \vspace{2mm}
+  Thô: nền tĩnh lấn át \quad$\rightarrow$\quad Sau xử lý: \textbf{chuyển động của người} nổi rõ (cú ngã giữa 2 vạch).
+\end{frame}
+
+% ================================================================ PART 3
+\section{Học đường tắt}
+
+\begin{frame}{“Học đường tắt” là gì?}
+  \centering
+  \begin{tikzpicture}
+    \node[box=gry, minimum height=12mm, text width=26mm] (m) {\textbf{Mô hình}\\ “frame này\\ có phải ngã?”};
+    \node[box=grn, text width=48mm, right=18mm of m, yshift=12mm] (g) {\textbf{Đúng}: học \textbf{động tác ngã}\\\small đổ nhanh $\rightarrow$ va chạm $\rightarrow$ nằm yên};
+    \node[box=accent, text width=48mm, right=18mm of m, yshift=-12mm] (b) {\textbf{Đường tắt}: học \textbf{dấu hiệu phụ}\\\small có trong dữ liệu train,\\ \textbf{không có} ngoài đời / ở test};
+    \draw[arr, grn] (m) -- (g); \draw[arr, accent] (m) -- (b);
+  \end{tikzpicture}
+
+  \vspace{6mm}
+  Điểm train cao, nhưng mô hình \textbf{hỏng} khi gặp người, phòng, cách ghi mới.
+
+  \vspace{3mm}
+  \begin{tikzpicture}[every node/.style={box=accent, text width=34mm, minimum height=10mm}]
+    \node at (0,0) {\textbf{1. Chỗ nối}};
+    \node at (4.2,0) {\textbf{2. Vị trí tấm đệm}};
+    \node at (8.4,0) {\textbf{3. Rò rỉ thông tin}};
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Đường tắt 1: chỗ nối trông giống cú ngã}
+  \begin{columns}[c]
+    \column{0.62\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/team/06_join_vs_motion.png}
+    \column{0.36\textwidth}
+    \begin{itemize}
+      \item Ở chỗ nối, \textbf{nền của phòng đổi đột ngột} $\rightarrow$ năng lượng bật lên như một cú ngã.
+      \item \textbf{1\,745} chỗ nối trên 13 luồng train.
+      \item Nối giáp đoạn té ngã còn dễ nhầm hơn.
+    \end{itemize}
+  \end{columns}
+  \vspace{2mm}
+  \centering\smallnote{Trên: hiệu frame; dưới: EMA. Thanh đỏ: chuyển động thật; thanh cam: chỗ nối.}
+\end{frame}
+
+\begin{frame}{Chỗ nối gây phần lớn báo nhầm}
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/team/02_false_alarm_share.png}
+
+  \vspace{3mm}
+  Baseline BTC: \bigmsg{78.7\%} báo nhầm nằm ở chỗ nối, dù chỗ nối chỉ chiếm \textbf{15.7\%} thời gian.\\[2pt]
+  \smallnote{Hiệu frame ít bị ảnh hưởng hơn hẳn (17.2\%).}
+\end{frame}
+
+\begin{frame}{Đường tắt 2: vị trí --- ngã luôn xảy ra trên tấm đệm}
+  \begin{columns}[c]
+    \column{0.38\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \draw[thick, gry] (0,0) rectangle (4.2,3.2);
+      \foreach \p in {(0,2.7),(4.2,1.5),(1.3,0)} \fill[blu] \p circle (0.12);
+      \foreach \p in {(1.1,1.1),(3.2,2.4),(3.3,0.6)} \draw[fill=accent!30, draw=accent] \p ellipse (0.4 and 0.2);
+      \foreach \p in {(0.6,2.6),(2.0,2.0),(2.6,1.0),(1.5,2.6),(3.8,1.4),(0.5,0.5)} \fill[grn] \p circle (0.06);
+      \node[font=\scriptsize, accent, anchor=west] at (0,-0.35) {\textbullet\ ngã: chỉ trên 3 tấm đệm};
+      \node[font=\scriptsize, grn!60!black, anchor=west] at (0,-0.75) {\textbullet\ sinh hoạt: khắp nơi};
+    \end{tikzpicture}
+    \column{0.6\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/position_shortcut.pdf}
+    \smallnote{Phân tích bước 04 của nhóm, 13 luồng train, chấm trên luồng để riêng}
+  \end{columns}
+
+  \vspace{3mm}
+  \centering
+  Chỉ biết \textbf{chuyển động ở đâu} đã tách được ngã gần bằng biết \textbf{chuyển động mạnh cỡ nào} ---\\
+  kể cả \textbf{trước khi ngã}. Mô hình có thể học “\textbf{ở đâu}” thay vì “\textbf{cái gì}”.
+\end{frame}
+
+\begin{frame}{Đường tắt 3: rò rỉ thông tin}
+  \centering
+  \begin{tikzpicture}[every node/.style={box=accent, text width=58mm, minimum height=13mm}]
+    \node at (0,2.4)  {\textbf{Thống kê chuẩn hoá tính cả trên val}\\\small mô hình “nhìn trộm” dữ liệu kiểm định};
+    \node at (6.6,2.4) {\textbf{Frame liền nhau ở cả train và kiểm tra}\\\small chia ngẫu nhiên theo frame $\Rightarrow$ điểm ảo};
+    \node at (0,0)    {\textbf{Dùng thông tin test không có}\\\small vị trí chỗ nối, nhãn hoạt động};
+    \node at (6.6,0)  {\textbf{Chọn ngưỡng trên val}\\\small rồi báo điểm cũng trên val};
+  \end{tikzpicture}
+
+  \vspace{4mm}
+  Mỗi lỗi đều làm điểm \textbf{đẹp hơn thực tế}.
+\end{frame}
+
+\begin{frame}{Cách nhóm giải quyết}
+  \centering
+  \small
+  \begin{tabular}{p{30mm}p{100mm}}
+    \toprule
+    \textbf{Đường tắt} & \textbf{Cách giải quyết} \\
+    \midrule
+    \color{accent}Chỗ nối &
+      \textbf{Hiệu frame} là đầu vào chính (ít nhạy chỗ nối hơn EMA)\newline
+      Đưa chỗ nối vào \textbf{mẫu khó} khi train (35\% trọng số)\newline
+      Đặc trưng “\textbf{cả 3 radar cùng thấy}” + lớp CNN lọc lại \\[2pt]
+    \color{accent}Vị trí &
+      \textbf{Không dùng vị trí tuyệt đối} ở bất kỳ lớp nào\newline
+      Chỉ dùng \textbf{độ thay đổi}: tốc độ, bề rộng, thay đổi tư thế\newline
+      Có test: dời người ra xa $\Rightarrow$ đặc trưng không đổi \\[2pt]
+    \color{accent}Rò rỉ &
+      Mọi thống kê, phân tích, ngưỡng: \textbf{chỉ trên train}\newline
+      Kiểm tra chéo \textbf{theo luồng} (không theo frame)\newline
+      Nhãn hoạt động / chỗ nối: chỉ để phân tích, \textbf{không làm đầu vào} \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% ================================================================ PART 4
+\section{Windowing}
+
+\begin{frame}{Windowing: nhãn cho từng frame}
+  \centering
+  \begin{tikzpicture}[x=10mm]
+    \fill[gry!25] (0,0) rectangle (13,0.5);
+    \fill[accent!80] (3,0) rectangle (4.8,0.5);
+    \fill[org!70] (8.5,0) rectangle (10.5,0.5);
+    \node[font=\small] at (1.5,0.25) {0};
+    \node[font=\small, white] at (3.9,0.25) {\textbf{1}};
+    \node[font=\small] at (6.5,0.25) {0};
+    \node[font=\small] at (9.5,0.25) {\textbf{$-$1}};
+    \node[font=\small] at (11.8,0.25) {0};
+    \node[below, font=\scriptsize] at (3.9,-0.05) {cú ngã};
+    \node[below, font=\scriptsize] at (9.5,-0.05) {ngã bị gắn cờ: \textbf{bỏ qua}};
+  \end{tikzpicture}
+
+  \vspace{8mm}
+  \begin{columns}[c]
+    \column{0.45\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \fill[gry!40] (0,0) rectangle (5,0.6);
+      \fill[accent] (0,0) rectangle (0.08,0.6);
+      \node[right, font=\small] at (5.1,0.3) {};
+      \node[font=\small] at (2.5,-0.3) {\textbf{1.6\%} frame là ngã};
+    \end{tikzpicture}
+    \column{0.52\textwidth}
+    Đoán “không ngã” ở mọi nơi đã đúng \textbf{98.4\%}\\
+    $\Rightarrow$ phải \textbf{cân bằng} khi học.
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Cửa sổ trượt: chỉ tin phần giữa}
+  \centering
+  \resizebox{0.95\textwidth}{!}{\begin{tikzpicture}[x=7.5mm, y=-7mm]
+    \foreach \i/\s in {1/0,2/4,3/8} {
+      \fill[blu!10, draw=blu] (\s,\i) rectangle (\s+8,\i+0.7);
+      \fill[blu!55] (\s+2,\i) rectangle (\s+6,\i+0.7);
+      \node[lbl, left] at (\s,\i+0.35) {cửa sổ \i};
+    }
+    \fill[blu!55] (0,1) rectangle (2,1.7);
+    \fill[blu!55] (14,3) rectangle (16,3.7);
+    \fill[grn!45] (0,4.3) rectangle (16,5.0); \node[font=\small] at (8,4.65) {ghép lại: phủ kín, không trùng, không hở};
+    \draw[gry] (0,5.4) -- (16,5.4);
+    \foreach \x/\l in {0/0,4/12.8,8/25.6,12/38.4,16/51.2} \node[lbl, below] at (\x,5.4) {\l\,s};
+    \fill[blu!55] (17,1) rectangle (17.8,1.6); \node[right, font=\scriptsize] at (17.9,1.3) {phần \textbf{giữ}};
+    \fill[blu!10, draw=blu] (17,2) rectangle (17.8,2.6); \node[right, font=\scriptsize, align=left] at (17.9,2.3) {mép: nhìn thiếu\\ trước / sau $\to$ bỏ};
+  \end{tikzpicture}}
+
+  \vspace{3mm}
+  Cửa sổ \textbf{25.6 s}, trượt \textbf{12.8 s}.\quad Kiểm tra: cắt rồi ghép lại \textbf{khớp 100\%} nhãn gốc.
+\end{frame}
+
+\begin{frame}{Cân bằng: lấy mẫu có chủ đích + mẫu khó}
+  \begin{columns}[c]
+    \column{0.5\textwidth}
+    \centering
+    \begin{tikzpicture}[x=9mm, y=7mm]
+      \foreach \y/\v/\n/\c in {2/1.6/ngẫu nhiên/gry, 1/5.0/cân bằng/blu, 0/4.7/cân bằng + mẫu khó/org} {
+        \fill[\c!70] (0,\y) rectangle (\v,\y+0.6);
+        \node[left, font=\small] at (0,\y+0.3) {\n};
+        \node[right, font=\small] at (\v,\y+0.3) {\v\%};
+      }
+      \node[font=\scriptsize, gry] at (2.5,-0.5) {\% frame là ngã trong mẫu học};
+    \end{tikzpicture}
+
+    \vspace{4mm}
+    \small \textbf{Mẫu khó}: chỗ nối, sau ngã, đi lại, dọn dẹp, mặc áo, xỏ giày, nấu ăn\\
+    \smallnote{(mẫu khó \textbf{không} chứa frame ngã nào)}
+    \column{0.5\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/weights.pdf}
+
+    \small 1 frame ngã $\approx$ \textbf{100 frame thường} khi tính lỗi
+  \end{columns}
+\end{frame}
+
+% ================================================================ PART 5
+\section{Mô hình 3 lớp}
+
+\begin{frame}{Mô hình 3 lớp}
+  \centering
+  \resizebox{\textwidth}{!}{\begin{tikzpicture}[node distance=6mm]
+    \node[box=gry, text width=20mm, minimum height=16mm] (in) {Luồng radar\\\scriptsize đã tiền xử lý};
+    \node[box=blu, text width=29mm, minimum height=16mm, right=of in] (l1) {\textbf{Lớp 1}\\LightGBM\\\scriptsize chấm từng frame,\\ cắt ở ngưỡng \textbf{thấp} 0.2};
+    \node[box=org, text width=29mm, minimum height=16mm, right=of l1] (l2) {\textbf{Lớp 2}\\CNN\\\scriptsize xem lại 10 s,\\ giữ hay bỏ?};
+    \node[box=grn, text width=29mm, minimum height=16mm, right=of l2] (l3) {\textbf{Lớp 3}\\Hồi quy biên\\\scriptsize dời đầu / cuối};
+    \node[box=accent, text width=16mm, minimum height=16mm, right=of l3] (o) {File nộp};
+    \foreach \a/\b in {in/l1,l1/l2,l2/l3,l3/o} \draw[arr] (\a) -- (\b);
+    \node[lbl, below=2mm of l1, text width=30mm, align=center] {“không bỏ sót”};
+    \node[lbl, below=2mm of l2, text width=30mm, align=center] {“bỏ khoảng sai”};
+    \node[lbl, below=2mm of l3, text width=30mm, align=center] {“biên chính xác”};
+  \end{tikzpicture}}
+
+  \vspace{8mm}
+  Mỗi lớp lo \textbf{một việc}, lớp sau sửa điểm yếu của lớp trước.
+\end{frame}
+
+\begin{frame}{Đặc trưng: mỗi frame “biết” chuyện 4--8 giây quanh nó}
+  \begin{columns}[c]
+    \column{0.58\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/features_example.pdf}
+    \column{0.4\textwidth}
+    \begin{itemize}
+      \item \textbf{134 đặc trưng}: mức hoạt động, năng lượng, độ lan rộng, tốc độ\dots\ ở \textbf{trước / trong / sau}.
+      \item \textbf{+8 đặc trưng tư thế}: so “ảnh” radar thô 2--5 s \textbf{trước} và \textbf{sau}\\\smallnote{người nằm yên vẫn thấy được}
+      \item \textbf{Không} có vị trí tuyệt đối.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Lớp 1 --- LightGBM: 400 cây cộng dồn}
+  \begin{columns}[c]
+    \column{0.45\textwidth}
+    \centering
+    \begin{tikzpicture}[level distance=12mm, level 1/.style={sibling distance=34mm}, level 2/.style={sibling distance=15mm}, every node/.style={font=\scriptsize}]
+      \node[box=blu] {năng lượng nay $-$ sau $>$ 1.2?}
+        child {node[box=blu] {3 radar cùng thấy?}
+          child {node[box=accent] {+2.1}} child {node[box=gry] {+0.4}}}
+        child {node[box=blu] {tốc độ $>$ 3?}
+          child {node[box=gry] {$-$0.3}} child {node[box=grn] {$-$1.8}}};
+    \end{tikzpicture}
+
+    \vspace{2mm}
+    \small cây mới sửa lỗi của các cây trước\\
+    điểm = tổng 400 cây $\rightarrow$ xác suất
+    \column{0.55\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/layer1_example.pdf}
+
+    \small Ngưỡng \textbf{0.2}: bắt gần hết cú ngã (train: 180/186)\\
+    \smallnote{kèm vài khoảng sai --- để lớp 2 lọc}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Lớp 2 --- CNN: xem lại từng khoảng nghi ngờ}
+  \centering
+  \begin{tikzpicture}[node distance=5mm]
+    \node[box=gry, text width=24mm, minimum height=20mm] (w) {\textbf{10 s quanh khoảng}\\\scriptsize 28 đường cong:\\ hoạt động, năng lượng,\\ tư thế, xác suất lớp 1};
+    \node[box=org, text width=24mm, minimum height=20mm, right=of w] (c) {\textbf{3 lớp tích chập}\\\scriptsize bộ lọc trượt theo thời gian\\ học mẫu hình\\ “va chạm rồi nằm yên”};
+    \node[box=org, text width=18mm, minimum height=20mm, right=of c] (p) {\textbf{Gộp}\\\scriptsize TB + lớn nhất\\ trên 10 s};
+    \node[box=org, text width=18mm, minimum height=20mm, right=of p] (s) {\textbf{Điểm CNN}\\\scriptsize 0 -- 1};
+    \foreach \a/\b in {w/c,c/p,p/s} \draw[arr] (\a) -- (\b);
+  \end{tikzpicture}
+
+  \vspace{6mm}
+  \begin{tikzpicture}
+    \node[box=accent, text width=105mm] {\large \textbf{Giữ khoảng nếu} \quad $\dfrac{\text{điểm LightGBM} + \text{điểm CNN}}{2} \ge 0.75$};
+  \end{tikzpicture}
+
+  \vspace{3mm}
+  \small Hai “giám khảo” nhìn theo hai cách. Train: 3 mạng (3 seed), học trên \textbf{khoảng lớp 1 cắt ra + mẫu âm khó}.
+\end{frame}
+
+\begin{frame}{Lớp 3 --- hồi quy biên: dời đầu và cuối}
+  \centering
+  \includegraphics[width=0.78\textwidth]{figures/layer3_example.pdf}
+
+  \vspace{2mm}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \small 2 LightGBM hồi quy: đoán \textbf{số giây cần dời}\\ biên đầu, biên cuối (tối đa $\pm$3 s)
+    \column{0.48\textwidth}
+    \small Nhìn $\pm$3 s quanh mỗi biên: xác suất lớp 1, năng lượng\\
+    \smallnote{không thêm/bớt cú ngã, chỉ làm biên chặt hơn}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Đánh giá mà không tự lừa mình}
+  \centering
+  \begin{tikzpicture}[x=6.5mm, y=5mm]
+    \foreach \r in {0,...,3} {
+      \foreach \c in {0,...,12} {
+        \pgfmathtruncatemacro{\held}{\r*4}
+        \ifnum\c=\held \fill[org!70] (\c,-\r) rectangle ++(0.9,0.8); \else \fill[blu!35] (\c,-\r) rectangle ++(0.9,0.8); \fi
+      }
+      \node[lbl, left] at (0,-\r+0.4) {lần \the\numexpr\r+1\relax};
+    }
+    \node[lbl] at (6.5,-4.1) {\dots\ 13 lần, mỗi lần để riêng 1 luồng};
+    \fill[blu!35] (14.5,0) rectangle ++(0.9,0.8); \node[right, font=\scriptsize] at (15.5,0.4) {học};
+    \fill[org!70] (14.5,-1.2) rectangle ++(0.9,0.8); \node[right, font=\scriptsize] at (15.5,-0.8) {chấm (chưa thấy)};
+  \end{tikzpicture}
+
+  \vspace{3mm}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \begin{itemize}
+      \item \textbf{Kiểm tra chéo theo luồng} trên train: chọn ngưỡng, so cấu hình.
+      \item Lớp sau học trên dự đoán \textbf{chưa thấy} của lớp trước.
+    \end{itemize}
+    \column{0.48\textwidth}
+    \begin{itemize}
+      \item \textbf{3 seed} để biết dao động ngẫu nhiên.
+      \item Val: train trên đủ 13 luồng rồi chấm.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% ================================================================ PART 6
+\section{Kết quả}
+
+\begin{frame}{Kết quả trên validation (3 seed)}
+  \centering
+  \includegraphics[height=0.55\textheight, width=\textwidth, keepaspectratio]{figures/results_val.pdf}
+
+  \vspace{1mm}
+  \small
+  \begin{tabular}{lcc}
+    \toprule
+    & F1 TB (val) & F1 @0.5 \\
+    \midrule
+    Baseline BTC (EMA) & 0.315 & 0.249 \\
+    LightGBM một lớp & 0.849 $\pm$ 0.010 & 0.724 \\
+    \textbf{Mô hình 3 lớp} & \textbf{0.874 $\pm$ 0.003} & \textbf{0.774} \\
+    \bottomrule
+  \end{tabular}
+  \quad
+  \smallnote{\parbox{48mm}{Ngưỡng của baseline BTC chỉnh trên chính val. Cách giữ khoảng ở lớp 2 được chốt \textbf{có tham khảo val} $\Rightarrow$ 0.874 hơi lạc quan.}}
+\end{frame}
+
+\begin{frame}{Mỗi lớp giữ được bao nhiêu cú ngã (val, 67 cú)}
+  \begin{columns}[c]
+    \column{0.58\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{figures/funnel_val.pdf}
+    \column{0.4\textwidth}
+    \centering
+    \begin{tikzpicture}[node distance=3mm]
+      \node[box=blu, text width=36mm] (a) {Lớp 1 chạm vào\\\Large\textbf{64}/67};
+      \node[box=org, text width=36mm, below=of a] (b) {Lớp 2 giữ lại\\\Large\textbf{62}};
+      \node[box=accent, text width=36mm, below=of b] (c) {Đạt tIoU 0.3\\\Large\textbf{58}};
+      \draw[arr] (a) -- (b); \draw[arr] (b) -- (c);
+    \end{tikzpicture}
+  \end{columns}
+
+  \vspace{2mm}
+  \centering
+  Chute01--03 gần như trọn vẹn. \textbf{Chute04} (ngã chậm, chuyển động yếu) còn khó: 7/14.
+\end{frame}
+
+\begin{frame}{Tóm tắt và việc tiếp theo}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{\color{grn}Đã làm được}
+    \begin{itemize}
+      \item Tiền xử lý có bằng chứng cho từng bước.
+      \item Nhận diện 3 loại đường tắt và chặn lại.
+      \item Mô hình 3 lớp: F1 TB val \textbf{0.874} (baseline BTC 0.315).
+      \item Ổn định giữa các seed ($\pm$0.003).
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{\color{accent}Còn yếu}
+    \begin{itemize}
+      \item \textbf{Biên}: F1 @0.7 chỉ $\approx$ 0.59 (nhãn tự lệch $\pm$0.5--1 s).
+      \item \textbf{Chute04}: 7/14 trên val.
+      \item Lựa chọn cuối có tham khảo val $\Rightarrow$ chờ \textbf{tập test} để có số độc lập.
+    \end{itemize}
+  \end{columns}
+
+  \vspace{8mm}
+  \centering
+  \bigmsg{Cảm ơn thầy và các bạn!}
+\end{frame}
+
+\end{document}
