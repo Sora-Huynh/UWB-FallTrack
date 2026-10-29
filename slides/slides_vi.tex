@@ -840,31 +840,37 @@
 
 \begin{frame}{Một đoạn luồng đi qua 3 lớp (minh hoạ)}
   \centering
-  \resizebox{\textwidth}{!}{\begin{tikzpicture}[x=6mm, y=14mm]
-    % probability curve
-    \draw[gry] (0,0) -- (24,0); \node[lbl, right] at (24,0) {thời gian};
-    \draw[thick, black] plot[smooth] coordinates {(0,0.05) (3,0.06) (4.5,0.15) (5.3,0.45) (6,0.3) (7,0.08) (11,0.06) (12.5,0.3) (13.3,0.95) (14.5,1.0) (15.5,0.9) (16.5,0.25) (17.5,0.06) (24,0.05)};
-    \draw[dashed, grn!70!black] (0,0.2) -- (24,0.2); \node[font=\scriptsize, grn!70!black, right] at (24,0.2) {ngưỡng 0.2};
-    \fill[accent!25] (12.8,0) rectangle (15.0,1.1); \node[font=\scriptsize, accent] at (13.9,1.2) {cú ngã thật};
-    \node[font=\scriptsize] at (5.3,0.62) {xỏ giày};
-    % layer 1 candidates
-    \node[font=\small\bfseries, anchor=east] at (-0.3,-0.45) {Lớp 1};
-    \fill[blu!60] (4.6,-0.55) rectangle (6.2,-0.35); \fill[blu!60] (12.3,-0.55) rectangle (16.8,-0.35);
-    \node[font=\scriptsize, right] at (17.2,-0.45) {2 khoảng nghi ngờ};
+  \resizebox{0.97\textwidth}{!}{\begin{tikzpicture}[x=6mm, y=22mm]
+    % true fall first, so the curve is drawn on top of it
+    \fill[accent!18] (12.8,0) rectangle (15.0,1.12);
+    \node[font=\scriptsize, accent] at (13.9,1.2) {cú ngã thật};
+    \draw[accent!60, densely dotted] (12.8,0) -- (12.8,-1.95); \draw[accent!60, densely dotted] (15.0,0) -- (15.0,-1.95);
+    % axes
+    \draw[->, gry] (0,0) -- (24.5,0) node[below left, font=\scriptsize, gry] {thời gian};
+    \draw[->, gry] (0,0) -- (0,1.15) node[above, font=\scriptsize, gry] {xác suất ngã};
+    \draw[dashed, grn!60!black] (0,0.2) -- (24,0.2) node[right, font=\scriptsize] {ngưỡng 0.2};
+    % LightGBM probability
+    \draw[very thick] plot[smooth] coordinates {(0,0.04) (3,0.05) (4.4,0.12) (5.3,0.45) (6.1,0.24) (7,0.06) (11,0.05) (12.3,0.25) (13.1,0.9) (14.2,1.0) (15.4,0.92) (16.4,0.3) (17.4,0.06) (24,0.04)};
+    \node[font=\scriptsize, above] at (5.3,0.46) {xỏ giày};
+    % layer 1
+    \node[font=\small\bfseries, anchor=east] at (-0.6,-0.45) {Lớp 1};
+    \fill[blu!60] (4.7,-0.53) rectangle (6.0,-0.37); \fill[blu!60] (12.4,-0.53) rectangle (16.6,-0.37);
+    \node[font=\scriptsize, anchor=west] at (17.4,-0.45) {cắt 2 khoảng nghi ngờ};
     % layer 2
-    \node[font=\small\bfseries, anchor=east] at (-0.3,-0.95) {Lớp 2};
-    \draw[gry, thick] (4.6,-1.05) rectangle (6.2,-0.85); \node[font=\scriptsize, accent] at (5.4,-1.25) {điểm 0.30 $\rightarrow$ \textbf{bỏ}};
-    \fill[org!70] (12.3,-1.05) rectangle (16.8,-0.85); \node[font=\scriptsize, grn!60!black, right] at (17.2,-0.95) {điểm 0.97 $\rightarrow$ \textbf{giữ}};
+    \node[font=\small\bfseries, anchor=east] at (-0.6,-0.95) {Lớp 2};
+    \draw[gry, thick] (4.7,-1.03) rectangle (6.0,-0.87); \node[font=\scriptsize, accent, anchor=west] at (6.3,-0.95) {điểm 0.30 $\rightarrow$ \textbf{bỏ}};
+    \fill[org!70] (12.4,-1.03) rectangle (16.6,-0.87); \node[font=\scriptsize, grn!50!black, anchor=west] at (17.4,-0.95) {điểm 0.97 $\rightarrow$ \textbf{giữ}};
     % layer 3
-    \node[font=\small\bfseries, anchor=east] at (-0.3,-1.6) {Lớp 3};
-    \draw[gry, dashed] (12.3,-1.7) rectangle (16.8,-1.5);
-    \fill[grn!70] (12.9,-1.7) rectangle (15.1,-1.5);
-    \draw[arr, accent] (12.3,-1.85) -- (12.9,-1.85); \draw[arr, accent] (16.8,-1.85) -- (15.1,-1.85);
-    \node[font=\scriptsize, right] at (17.2,-1.6) {dời biên: khớp cú ngã thật};
+    \node[font=\small\bfseries, anchor=east] at (-0.6,-1.5) {Lớp 3};
+    \draw[gry, dashed] (12.4,-1.58) rectangle (16.6,-1.42);
+    \fill[grn!70] (12.8,-1.58) rectangle (15.0,-1.42);
+    \draw[-{Stealth[length=2mm]}, accent, thick] (12.4,-1.72) -- (12.8,-1.72);
+    \draw[-{Stealth[length=2mm]}, accent, thick] (16.6,-1.72) -- (15.0,-1.72);
+    \node[font=\scriptsize, anchor=west] at (17.4,-1.5) {dời biên $\rightarrow$ khớp cú ngã thật};
   \end{tikzpicture}}
 
-  \vspace{2mm}
-  \small Đường đen: xác suất ngã của LightGBM theo thời gian. Ví dụ minh hoạ, không phải dữ liệu thật.
+  \vspace{3mm}
+  \small Đường đen: xác suất ngã của LightGBM. \smallnote{Hình minh hoạ, không phải dữ liệu thật.}
 \end{frame}
 
 % ---------------------------------------------------------------- features
