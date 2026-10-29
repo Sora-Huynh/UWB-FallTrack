@@ -134,17 +134,50 @@
       \textbf{FN} & cú ngã không được dự đoán \\
     \end{tabular}
     \column{0.47\textwidth}
-    \[
-      P=\frac{TP}{TP+FP}\qquad R=\frac{TP}{TP+FN}
-    \]
-    \[
-      F1=\frac{2PR}{P+R}=\frac{2\,TP}{2\,TP+FP+FN}
-    \]
+    \centering
+    \begin{tikzpicture}
+      \node[box=blu, text width=50mm] {Từ TP, FP, FN tính ra\\ \textbf{Precision}, \textbf{Recall} và \textbf{F1}\\\small (trang sau)};
+    \end{tikzpicture}
   \end{columns}
 
   \vspace{2mm}
   \begin{tikzpicture}
     \node[box=accent, text width=118mm] {\textbf{F1 TB} (xếp hạng) $=\frac{1}{3}\left(F1_{0.1}+F1_{0.3}+F1_{0.5}\right)$ \quad|\quad cú ngã gắn cờ: bỏ qua \quad|\quad baseline BTC: \textbf{0.315}};
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Precision, Recall và F1}
+  \begin{columns}[c]
+    \column{0.34\textwidth}
+    \centering
+    \begin{tikzpicture}[scale=0.82]
+      \fill[blu!25] (0,0) circle (1.45);
+      \fill[accent!25] (1.6,0) circle (1.45);
+      \begin{scope}\clip (0,0) circle (1.45); \fill[grn!45] (1.6,0) circle (1.45); \end{scope}
+      \draw[blu, thick] (0,0) circle (1.45); \draw[accent, thick] (1.6,0) circle (1.45);
+      \node[font=\scriptsize, blu!70!black] at (-0.4,1.75) {mô hình \textbf{báo ngã}};
+      \node[font=\scriptsize, accent] at (2.1,1.75) {cú ngã \textbf{thật}};
+      \node[font=\bfseries] at (-0.6,0.15) {FP}; \node[font=\scriptsize] at (-0.6,-0.35) {báo nhầm};
+      \node[font=\bfseries] at (0.8,0.15) {TP}; \node[font=\scriptsize] at (0.8,-0.35) {đúng};
+      \node[font=\bfseries] at (2.25,0.15) {FN}; \node[font=\scriptsize] at (2.25,-0.35) {bỏ sót};
+    \end{tikzpicture}
+    \column{0.64\textwidth}
+    \small
+    \begin{tikzpicture}[node distance=2mm]
+      \node[box=blu, text width=88mm, align=left] (p) {\textbf{P --- Precision (độ chính xác)}: trong những lần \textbf{báo ngã}, bao nhiêu lần \textbf{đúng}?\\
+        $P=\frac{TP}{TP+FP}$ \quad P thấp $\Rightarrow$ \textbf{báo nhầm} nhiều};
+      \node[box=accent, text width=88mm, align=left, below=of p] (r) {\textbf{R --- Recall (độ phủ)}: trong những \textbf{cú ngã thật}, \textbf{bắt được} bao nhiêu?\\
+        $R=\frac{TP}{TP+FN}$ \quad R thấp $\Rightarrow$ \textbf{bỏ sót} nhiều};
+      \node[box=grn, text width=88mm, align=left, below=of r] {\textbf{F1} $=\frac{2PR}{P+R}$: gộp cả hai, chỉ cao khi \textbf{cả P và R} cùng cao\\
+        \scriptsize vd. P = 1, R = 0.1 $\Rightarrow$ F1 = 0.18 (báo rất ít nên ít nhầm, nhưng bỏ sót gần hết)};
+    \end{tikzpicture}
+  \end{columns}
+
+  \vspace{4mm}
+  \centering
+  \begin{tikzpicture}
+    \node[box=lgry, draw=gry, text width=125mm] {\textbf{Ví dụ --- mô hình cuối trên val, tIoU 0.3:} \quad TP = 58, \ FP = 5, \ FN = 9\\[3pt]
+      $P=\frac{58}{58+5}=\mathbf{0.92}$ \qquad $R=\frac{58}{58+9}=\mathbf{0.87}$ \qquad $F1=\frac{2\times0.92\times0.87}{0.92+0.87}=\mathbf{0.89}$};
   \end{tikzpicture}
 \end{frame}
 
