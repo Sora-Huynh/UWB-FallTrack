@@ -34,18 +34,17 @@ The challenge rules forbid using the original LIARA recordings; ask the organise
 ```
 UWB-FallTrack/
 ├── src/uwb_falltrack/              # Python package (pip install -e .)
-│   ├── config.py                   # shared paths (data, protocol, outputs); read them from here, not from __file__
+│   ├── config.py                   # shared paths (data, outputs); read them from here, not from __file__
 │   ├── model_configs/<name>.py     # settings of ONE model, created on that model's branch
 │   ├── io.py                       # streams (.h5) and fall annotations
 │   ├── preprocess.py               # repeated frames, background removal, I/Q amplitude, range crop, log
-│   ├── modeling.py                 # shared protocol: folds, labels, fold normalisation, caches
 │   ├── windows.py, postprocess.py, submission.py
+│   ├── features/                   # per-frame features of the three-layer model and their cache (store.py)
 │   ├── models/<name>.py            # model code, one module (or package) per model
 │   └── analysis*.py                # confusion analysis (notebooks/confusion_analysis)
-├── configs/modeling/               # shared protocol: protocol.yaml, splits.json
-├── scripts/                        # preprocess.py, prepare_modeling.py, check_modeling_protocol.py, evaluate.py
-│   └── <name>/                     # a model's own entry points (train, validate, predict, research)
-├── docs/                           # modeling_protocol.md, model_development_plan.md, models/<name>.md
+├── scripts/                        # evaluate.py
+│   └── <name>/                     # a model's own entry points (preprocessing, train, validate, predict, research)
+├── docs/                           # models/<name>.md, analysis plans and PR notes
 ├── notebooks/                      # data_preprocessing/, confusion_analysis/, one folder per later stage
 ├── report/                         # internal write-ups
 ├── tests/                          # pytest
@@ -60,9 +59,9 @@ UWB-FallTrack/
 └── submissions/<name>_<split>.csv  # submission files
 ```
 
-**Config.** Shared settings live in two places: paths in `src/uwb_falltrack/config.py` (`UWB_DATA_ROOT` and `UWB_TEST_ROOT` move the raw data), and the protocol (seed, folds, channels, windows, labels, post-processing) in `configs/modeling/`. Preprocessing settings stay in `preprocess.py`, because cached features are checked against a hash of that file.
+**Config.** Shared paths live in `src/uwb_falltrack/config.py` (`UWB_DATA_ROOT` and `UWB_TEST_ROOT` move the raw data). Preprocessing settings stay in `preprocess.py`, and `run_preprocessing.py` writes the ones it used to `data/processed/params.json`. The cache is not checked against them, so rerun with `--overwrite` after changing preprocessing.
 
-**One model per branch.** Each model gets a short `<name>` (e.g. `lightgbm_3layer`, `gru`, `transformer`, `linear_svm`) and only *adds* files named after it: `model_configs/<name>.py` for its settings, `models/<name>.py` for its code, `scripts/<name>/` for its commands, `docs/models/<name>.md` for how to run it and its results. Outputs go to `config.model_dirs("<name>")` (`saved_models/<name>/`, `experiments/<name>/`, `data/features/<name>/`, `submissions/<name>_test.csv`). Shared files (`config.py`, `configs/modeling/`, `modeling.py`, this README) change only through their own PR, so model branches merge into `develop` without conflicts.
+**One model per branch.** Each model gets a short `<name>` (e.g. `lightgbm_3layer`, `gru`, `transformer`, `linear_svm`) and only *adds* files named after it: `model_configs/<name>.py` for its settings, `models/<name>.py` for its code, `scripts/<name>/` for its commands, `docs/models/<name>.md` for how to run it and its results. Outputs go to `config.model_dirs("<name>")` (`saved_models/<name>/`, `experiments/<name>/`, `data/features/<name>/`, `submissions/<name>_test.csv`). Shared files (`config.py`, `preprocess.py`, `postprocess.py`, this README) change only through their own PR, so model branches merge into `develop` without conflicts.
 
 ## LightGBM three-layer model (this branch)
 

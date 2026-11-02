@@ -182,7 +182,7 @@ Thứ tự rất quan trọng: nền được loại riêng trên $I$ và $Q$ tr
 % ---------------------------------------------------------------------
 \subsection{Bước 5: lưu sẵn đặc trưng}
 
-Các bước 1--4 được chạy một lần bằng \texttt{scripts/preprocess.py}. Với mỗi luồng trong 18 luồng, script lưu một mảng shape $(6, T, 88)$ vào \texttt{data/processed/<stream>.npy}, kèm thống kê chuẩn hoá của tập train (\texttt{norm\_stats.npz}) và các tham số đã dùng (\texttt{params.json}: $\tau = 1$~giây, gộp 2 bin, $\varepsilon = 10^{-7}$, bin 4--179). Bộ đặc trưng chiếm 3.0~GB, so với 6.3~GB của luồng thô, và hàm \texttt{load\_features} trả về luồng đã được chuẩn hoá. Nhờ vậy có thể huấn luyện mô hình nhiều lần mà không phải đọc lại dữ liệu thô.
+Các bước 1--4 được chạy một lần bằng \texttt{scripts/lightgbm\_3layer/run\_preprocessing.py}. Với mỗi luồng trong 18 luồng, script lưu một mảng shape $(6, T, 88)$ vào \texttt{data/processed/<stream>.npy}, kèm thống kê chuẩn hoá của tập train (\texttt{norm\_stats.npz}) và các tham số đã dùng (\texttt{params.json}: $\tau = 1$~giây, gộp 2 bin, $\varepsilon = 10^{-7}$, bin 4--179). Bộ đặc trưng chiếm 3.0~GB, so với 6.3~GB của luồng thô, và hàm \texttt{load\_features} trả về luồng đã được chuẩn hoá. Nhờ vậy có thể huấn luyện mô hình nhiều lần mà không phải đọc lại dữ liệu thô.
 
 % ---------------------------------------------------------------------
 \subsection{Tóm tắt}

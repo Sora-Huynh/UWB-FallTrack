@@ -1,6 +1,6 @@
 """Train-only shortcut diagnostics; no composition field is a predictor.
 
-Use the unnormalised log-amplitude cache written by scripts/preprocess.py.
+Use the unnormalised log-amplitude cache written by scripts/lightgbm_3layer/run_preprocessing.py.
 Only frame-difference channels enter the diagnostics. Range is in pooled-bin
 units, not metres. No official event-level score is computed here.
 """
@@ -98,7 +98,7 @@ def build_table(root: Path, processed_dir: Path, stride: int = 5,
     for sid in streams:
         cache_path = processed_dir / f"{sid}.npy"
         if not cache_path.is_file():
-            raise FileNotFoundError(f"Missing {cache_path}; run scripts/preprocess.py with your data")
+            raise FileNotFoundError(f"Missing {cache_path}; run scripts/lightgbm_3layer/run_preprocessing.py with your data")
         x = np.load(cache_path, mmap_mode="r", allow_pickle=False)
         g = frame_groups(sid, root=root)
         if x.shape[1] != len(g):

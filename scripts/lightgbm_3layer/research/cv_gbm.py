@@ -21,7 +21,6 @@ from pathlib import Path
 
 import lightgbm as lgb
 import numpy as np
-import pandas as pd
 
 from uwb_falltrack.analysis import frame_groups
 from uwb_falltrack.config import EXPERIMENTS_DIR

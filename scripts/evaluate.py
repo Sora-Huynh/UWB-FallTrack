@@ -3,6 +3,7 @@
 The command in the challenge README passes ``--streams streams``, which scores train
 and val together and counts every train fall as missed. This wrapper scores only the
 requested split and applies ``--ignore-flagged`` by default, as on the official test.
+The test streams have no annotations, so only train and val can be scored.
 
     python scripts/evaluate.py --pred submissions/lightgbm_3layer_val.csv
 """
@@ -21,7 +22,7 @@ from uwb_falltrack.config import DATA_ROOT, EXPERIMENTS_DIR
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--pred", required=True, type=Path)
-    parser.add_argument("--split", default="val", choices=["train", "val", "test"])
+    parser.add_argument("--split", default="val", choices=["train", "val"])
     parser.add_argument("--no-ignore-flagged", action="store_true", help="Score low-quality and needs_review falls too.")
     parser.add_argument("--out", type=Path, help="Report JSON (default: experiments/<pred name>_report.json).")
     args = parser.parse_args(argv)

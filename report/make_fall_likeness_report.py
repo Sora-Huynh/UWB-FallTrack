@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import html
 import json
 from pathlib import Path
 
@@ -16,7 +15,6 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.ticker import PercentFormatter
-from matplotlib import font_manager
 import numpy as np
 import pandas as pd
 from sklearn.metrics import precision_recall_curve, roc_curve

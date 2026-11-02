@@ -76,7 +76,7 @@ def candidate_features(sig: Signals, start_s: float, end_s: float, win_s: float 
         if sig.extra is not None:
             blocks += [_sample(sig.extra[:, k], t, win_s) for k in range(sig.extra.shape[1])]
     length = (b - a) / RATE_HZ
-    globals_ = np.array([length, p_peak, (a + np.argmax(sig.prob[a:b]) - a) / RATE_HZ / length,
+    globals_ = np.array([length, p_peak, np.argmax(sig.prob[a:b]) / RATE_HZ / length,
                          (np.argmax(sig.e_diff[a:b])) / RATE_HZ / length, e_peak, m_peak])
     return np.concatenate(blocks + [globals_])
 
@@ -112,7 +112,8 @@ def training_samples(sig: Signals, detections: list[dict], falls: list[tuple[flo
             ce = float(np.clip(e + rng.uniform(-jitter_s, jitter_s), cs + 0.4, duration))
             X.append(candidate_features(sig, cs, ce, win_s)); ys.append(s - cs); ye.append(e - ce)
     if not X:
-        return np.empty((0, len(feature_names(win_s)))), np.empty(0), np.empty(0)
+        n_extra = 0 if sig.extra is None else 2 * len(offsets(win_s)) * sig.extra.shape[1]
+        return np.empty((0, len(feature_names(win_s)) + n_extra)), np.empty(0), np.empty(0)
     return np.array(X), np.array(ys), np.array(ye)
 
 

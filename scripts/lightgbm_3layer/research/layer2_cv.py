@@ -7,7 +7,7 @@ MEAN of the layer-1 peak probability and the layer-2 probability:
     python scripts/lightgbm_3layer/research/layer2_cv.py --layer1 R8 --posture --reuse-layer2 --score mean  # chosen
 
 The chosen configuration is trained and exported by ``scripts/lightgbm_3layer/train.py`` (settings in
-``uwb_falltrack.config``, code shared through ``uwb_falltrack.models.three_layer``); this script keeps
+``uwb_falltrack.model_configs.lightgbm_3layer``, code shared through ``uwb_falltrack.models.lightgbm_3layer``); this script keeps
 the research options below.
 
 This choice CONSULTED VALIDATION. On train cross-validation (3 seeds) it is level with keeping by the

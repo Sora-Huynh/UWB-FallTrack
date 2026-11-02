@@ -25,7 +25,7 @@ from sklearn.metrics import roc_auc_score
 from uwb_falltrack.config import PROCESSED_DIR
 from uwb_falltrack.io import DATA_ROOT, RATE_HZ, frame_labels, list_streams, load_events, load_stream
 from uwb_falltrack.preprocess import (
-    LOG_EPS, RANGE_KEEP, crop_range, fill_repeated_frames, find_repeated_frames, frame_difference,
+    LOG_EPS, RANGE_KEEP, fill_repeated_frames, find_repeated_frames, frame_difference,
     iq_magnitude, load_features, remove_background_ema,
 )
 

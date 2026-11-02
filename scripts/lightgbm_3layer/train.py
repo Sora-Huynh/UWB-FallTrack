@@ -4,7 +4,7 @@
     python scripts/lightgbm_3layer/train.py                 # about 40 minutes on CPU
 
 The validation streams are not read here (``scripts/lightgbm_3layer/validate.py`` scores the exported model).
-Settings: ``uwb_falltrack.config``; model: ``uwb_falltrack.models.three_layer``.
+Settings: ``uwb_falltrack.model_configs.lightgbm_3layer``; model: ``uwb_falltrack.models.lightgbm_3layer``.
 
 1. Layer 1 (LightGBM): leave-one-stream-out cross-validation on the 13 training streams gives
    out-of-fold probabilities and the layer-1 threshold (plateau of mean F1); then the final model

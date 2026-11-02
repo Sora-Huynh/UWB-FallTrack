@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import html
 import re
-from pathlib import Path
 
 TITLE = "Phân tích nhầm lẫn theo năng lượng chuyển động"
 

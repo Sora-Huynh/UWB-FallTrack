@@ -1,7 +1,6 @@
 import numpy as np
-import torch
 
-from uwb_falltrack.models.layer2_cnn import CNN, N_CH, WIN, Sample, StreamInput, predict, stream_curves, train_cnn, window
+from uwb_falltrack.models.layer2_cnn import N_CH, WIN, Sample, StreamInput, predict, stream_curves, train_cnn, window
 
 
 def test_curves_shape_and_no_position():

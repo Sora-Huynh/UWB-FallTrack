@@ -8,10 +8,9 @@ Scripts, notebooks and modules read their folders from here instead of building 
 
 What is shared, and where it lives:
 - paths: this file;
-- protocol (seed, folds, channels, windows, labels, post-processing): ``configs/modeling/``,
-  read with ``uwb_falltrack.modeling.load_protocol`` / ``load_folds``;
-- preprocessing settings: ``uwb_falltrack.preprocess`` (cached features are checked against a hash
-  of that file, so it is not changed for configuration).
+- preprocessing settings: ``uwb_falltrack.preprocess`` (the values used are written to
+  ``PROCESSED_DIR / "params.json"``; the cache is not checked against them);
+- post-processing and official scoring: ``uwb_falltrack.postprocess``.
 
 Each model keeps its own settings in ``uwb_falltrack/model_configs/<name>.py`` on its own branch and
 writes its outputs under ``model_dirs(<name>)``. Model branches add files there and do not edit this
@@ -33,12 +32,6 @@ TEST_ROOT = Path(os.environ.get("UWB_TEST_ROOT", DATA_DIR / "raw" / "abc2027_uwb
 PROCESSED_DIR = DATA_DIR / "processed"            # (6, T, 88) unscaled log amplitudes per stream
 INTERIM_DIR = DATA_DIR / "interim"                # caches of the confusion analysis
 FEATURES_DIR = DATA_DIR / "features"              # model-specific feature caches: FEATURES_DIR / <name>
-
-# ===== Shared protocol =====
-
-PROTOCOL_DIR = ROOT / "configs" / "modeling"
-PROTOCOL_PATH = PROTOCOL_DIR / "protocol.yaml"
-SPLITS_PATH = PROTOCOL_DIR / "splits.json"
 
 # ===== Outputs =====
 

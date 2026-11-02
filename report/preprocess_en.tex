@@ -182,7 +182,7 @@ The order matters: the background is removed from $I$ and $Q$ separately first, 
 % ---------------------------------------------------------------------
 \subsection{Step 5: cached features}
 
-Steps 1--4 are run once by \texttt{scripts/preprocess.py}. For each of the 18 streams it stores an array of shape $(6, T, 88)$ in \texttt{data/processed/<stream>.npy}, together with the training normalisation statistics (\texttt{norm\_stats.npz}) and the settings used (\texttt{params.json}: $\tau = 1$~s, pooling 2, $\varepsilon = 10^{-7}$, bins 4--179). The cache takes 3.0~GB, against 6.3~GB for the raw streams, and \texttt{load\_features} returns a stream already normalised. Models can therefore be trained repeatedly without reading the raw data again.
+Steps 1--4 are run once by \texttt{scripts/lightgbm\_3layer/run\_preprocessing.py}. For each of the 18 streams it stores an array of shape $(6, T, 88)$ in \texttt{data/processed/<stream>.npy}, together with the training normalisation statistics (\texttt{norm\_stats.npz}) and the settings used (\texttt{params.json}: $\tau = 1$~s, pooling 2, $\varepsilon = 10^{-7}$, bins 4--179). The cache takes 3.0~GB, against 6.3~GB for the raw streams, and \texttt{load\_features} returns a stream already normalised. Models can therefore be trained repeatedly without reading the raw data again.
 
 % ---------------------------------------------------------------------
 \subsection{Summary}

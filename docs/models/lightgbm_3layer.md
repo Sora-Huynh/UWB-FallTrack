@@ -26,4 +26,4 @@ python scripts/lightgbm_3layer/predict.py             # test submission -> submi
 | LightGBM R8 alone | 0.860 | 0.931 / 0.916 / 0.733 |
 | Three layers (saved model) | 0.877 | 0.954 / 0.892 / 0.785 |
 
-These use leave-one-stream-out on the 13 train streams with thresholds chosen on the pooled out-of-fold predictions, not the 10-fit / 2-tune / 1-test protocol of `docs/modeling_protocol.md`; compare with the other models only after rerunning under that protocol.
+These use leave-one-stream-out on the 13 train streams with thresholds chosen on the pooled out-of-fold predictions; compare with other models only when they are trained and scored the same way.

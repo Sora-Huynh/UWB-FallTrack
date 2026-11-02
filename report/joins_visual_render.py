@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import html
 import re
-from pathlib import Path
 
 TITLE = "Chỗ nối giữa các bản ghi và so sánh trực quan"
 
