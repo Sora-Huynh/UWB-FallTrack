@@ -16,6 +16,8 @@ DIRS = model_dirs(NAME)
 
 MODEL_DIR = DIRS.saved                            # saved_models/lightgbm_3layer: the exported model
 RESULTS_DIR = DIRS.results                        # experiments/lightgbm_3layer: train CV and val reports
+REFIT_DIR = MODEL_DIR.with_name(f"{NAME}_refit")  # saved_models/lightgbm_3layer_refit: same model on train + val
+REFIT_RESULTS_DIR = RESULTS_DIR / "refit"         # out-of-fold output of the refit
 GBM_FEATURES_DIR = DIRS.features / "gbm"          # (T, 142) LightGBM features per stream, names.json
 POSTURE_DIR = DIRS.features / "posture"           # (T, 6) posture-change curves per stream
 CNN_CURVES_DIR = DIRS.features / "cnn_curves"     # (20, T) layer-2 input curves per stream

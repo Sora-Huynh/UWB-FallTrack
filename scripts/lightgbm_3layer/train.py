@@ -2,8 +2,10 @@
 
     python scripts/lightgbm_3layer/run_preprocessing.py     # once, before training
     python scripts/lightgbm_3layer/train.py                 # about 40 minutes on CPU
+    python scripts/lightgbm_3layer/train.py --refit         # final fit on train + val, for the test submission
 
-The validation streams are not read here (``scripts/lightgbm_3layer/validate.py`` scores the exported model).
+The validation streams are not read here (``scripts/lightgbm_3layer/validate.py`` scores the exported model),
+except with ``--refit``.
 Settings: ``uwb_falltrack.model_configs.lightgbm_3layer``; model: ``uwb_falltrack.models.lightgbm_3layer``.
 
 1. Layer 1 (LightGBM): leave-one-stream-out cross-validation on the 13 training streams gives
@@ -13,9 +15,15 @@ Settings: ``uwb_falltrack.model_configs.lightgbm_3layer``; model: ``uwb_falltrac
    streams). Cross-validation on train (leave one stream out) gives the keep threshold of layer 2;
    then the CNNs and the boundary regressors are trained on all 13 streams.
 3. Export to ``saved_models/lightgbm_3layer/``; train-CV reports go to ``experiments/lightgbm_3layer/``.
+
+``--refit`` runs the same steps on the 18 labelled streams, once the configuration is final: layer-1
+out-of-fold probabilities are recomputed over the 18 streams, the keep and layer-1 thresholds are
+frozen from ``saved_models/lightgbm_3layer/model.json`` (no layer 2 and 3 cross-validation), and the
+model goes to ``saved_models/lightgbm_3layer_refit/``. It has no validation score.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import time
 
@@ -36,12 +44,14 @@ from uwb_falltrack.postprocess import choose_plateau, events_from_probs, ground_
 from uwb_falltrack.windows import load_stream_data
 
 
-def train_layer1(ids: list[str], ground: list[dict]) -> tuple[lgb.Booster, dict, float]:
+def train_layer1(ids: list[str], ground: list[dict], events: list, results_dir, allow_validation: bool = False,
+                 ) -> tuple[lgb.Booster, dict, float]:
     """Cross-validation (out-of-fold probabilities, threshold), then the final model on all streams."""
-    streams = [TrainStream(s, np.array(store.gbm(s)), load_stream_data(s).labels, frame_groups(s)) for s in ids]
+    streams = [TrainStream(s, np.array(store.gbm(s)), load_stream_data(s).labels,
+                           frame_groups(s, allow_validation=allow_validation)) for s in ids]
     sampling = Sampling(**C.LAYER1_SAMPLING)
-    res = run_cv(streams, C.LAYER1_PARAMS, sampling, None, ground, load_events("train"), verbose=True)
-    res.table.to_csv(C.RESULTS_DIR / "train_layer1_sweep.csv", index=False)
+    res = run_cv(streams, C.LAYER1_PARAMS, sampling, None, ground, events, verbose=True)
+    res.table.to_csv(results_dir / "train_layer1_sweep.csv", index=False)
     rows = [training_rows(s, sampling) for s in streams]
     X = np.concatenate([s.X[r[0]] for s, r in zip(streams, rows)])
     y = np.concatenate([r[1] for r in rows])
@@ -50,32 +60,9 @@ def train_layer1(ids: list[str], ground: list[dict]) -> tuple[lgb.Booster, dict,
     return model.booster_, res.oof, res.threshold
 
 
-def main() -> None:
-    torch.set_num_threads(C.TORCH_THREADS)
-    C.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    t_start = time.time()
-    ids = list_streams("train")
-    ground = ground_truth("train")
-
-    print("== layer 1: cross-validation and final model", flush=True)
-    layer1, oof, hi1 = train_layer1(ids, ground)
-    np.savez_compressed(C.RESULTS_DIR / "train_layer1_oof.npz", **oof)
-    print(f"layer-1 threshold {hi1}  ({time.time() - t_start:.0f} s)", flush=True)
-
-    print("== layers 2 and 3: cross-validation", flush=True)
-    raw_inputs = [T.cnn_input(s, oof[s]) for s in ids]
-    norm = Normaliser.fit(raw_inputs)
-    inputs = [norm.apply(i) for i in raw_inputs]
-    sig = {s: T.signals(s, oof[s]) for s in ids}
-    dur = {s: sig[s].n / RATE_HZ for s in ids}
-    falls, flagged = T.falls_of("train")
-    cands = {s: events_from_probs(oof[s], C.PROPOSAL_HI) for s in ids}
-    rng = np.random.default_rng(C.SEED)
-    extra = {s: events_from_probs(oof[s], C.EXTRA_HI) for s in ids}
-    l2 = {s: T.layer2_samples(k, cands[s], extra[s], store.energy(s)[0], falls.get(s, []), flagged.get(s, []), rng)
-          for k, s in enumerate(ids)}
-    l3 = {s: training_samples(sig[s], cands[s], [(a, b) for a, b, _ in falls.get(s, [])], rng=rng,
-                              jitter_s=C.L3_JITTER_S, win_s=C.L3_WIN_S) for s in ids}
+def choose_keep(ids: list[str], inputs: list, l2: dict, l3: dict, cands: dict, sig: dict, dur: dict, ground: list[dict],
+                falls: dict, oof: dict, hi1: float, t_start: float) -> float:
+    """Cross-validation of layers 2 and 3 on train: the keep threshold, plus the train-CV reports."""
     p_oof, l3_fold = {}, {}
     for held in ids:
         tr = [x for s in ids if s != held for x in l2[s]]
@@ -102,12 +89,60 @@ def main() -> None:
     print(f"keep threshold {tau:.2f}\nTRAIN CV ({sum(map(len, falls.values()))} evaluated falls)")
     for k, v in cv.items():
         T.print_report(k, v)
+    return tau
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--refit", action="store_true", help="final fit on train + val with the frozen thresholds")
+    args = ap.parse_args()
+
+    torch.set_num_threads(C.TORCH_THREADS)
+    results_dir = C.REFIT_RESULTS_DIR if args.refit else C.RESULTS_DIR
+    results_dir.mkdir(parents=True, exist_ok=True)
+    t_start = time.time()
+    splits = ("train", "val") if args.refit else ("train",)
+    ids = [s for split in splits for s in list_streams(split)]
+    ground = [g for split in splits for g in ground_truth(split)]
+    events = [e for split in splits for e in load_events(split)]
+
+    print(f"== layer 1: cross-validation and final model ({len(ids)} streams)", flush=True)
+    layer1, oof, hi1 = train_layer1(ids, ground, events, results_dir, args.refit)
+    np.savez_compressed(results_dir / "train_layer1_oof.npz", **oof)
+    print(f"layer-1 threshold {hi1}  ({time.time() - t_start:.0f} s)", flush=True)
+
+    print("== layers 2 and 3: samples", flush=True)
+    raw_inputs = [T.cnn_input(s, oof[s]) for s in ids]
+    norm = Normaliser.fit(raw_inputs)
+    inputs = [norm.apply(i) for i in raw_inputs]
+    sig = {s: T.signals(s, oof[s]) for s in ids}
+    dur = {s: sig[s].n / RATE_HZ for s in ids}
+    falls, flagged = {}, {}
+    for split in splits:
+        ev, fl = T.falls_of(split)
+        falls.update(ev)
+        flagged.update(fl)
+    cands = {s: events_from_probs(oof[s], C.PROPOSAL_HI) for s in ids}
+    rng = np.random.default_rng(C.SEED)
+    extra = {s: events_from_probs(oof[s], C.EXTRA_HI) for s in ids}
+    l2 = {s: T.layer2_samples(k, cands[s], extra[s], store.energy(s)[0], falls.get(s, []), flagged.get(s, []), rng)
+          for k, s in enumerate(ids)}
+    l3 = {s: training_samples(sig[s], cands[s], [(a, b) for a, b, _ in falls.get(s, [])], rng=rng,
+                              jitter_s=C.L3_JITTER_S, win_s=C.L3_WIN_S) for s in ids}
+    if args.refit:
+        frozen = json.loads((C.MODEL_DIR / "model.json").read_text())
+        tau, hi1 = frozen["keep_threshold"], frozen["layer1_threshold"]
+        print(f"frozen thresholds: keep {tau:.2f}, layer 1 {hi1:.3f}", flush=True)
+    else:
+        print("== layers 2 and 3: cross-validation", flush=True)
+        tau = choose_keep(ids, inputs, l2, l3, cands, sig, dur, ground, falls, oof, hi1, t_start)
 
     print("== layers 2 and 3: final models", flush=True)
     cnns = T.fit_cnns(inputs, [x for s in ids for x in l2[s]])
     model = T.ThreeLayerModel(layer1, cnns, norm, T.fit_l3(l3, ids), tau, hi1)
-    model.save(C.MODEL_DIR)
-    print(f"saved {C.MODEL_DIR}  ({time.time() - t_start:.0f} s)")
+    model_dir = C.REFIT_DIR if args.refit else C.MODEL_DIR
+    model.save(model_dir)
+    print(f"saved {model_dir}  ({time.time() - t_start:.0f} s)")
 
 
 if __name__ == "__main__":
