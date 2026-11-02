@@ -1,0 +1,5 @@
+model,valid_folds,total_folds,macro_auc,sd_auc,min_auc,max_auc,pooled_oof_auc
+position,13,13,0.937098,0.036201,0.883049,0.992464,0.935872
+energy_total,13,13,0.947924,0.031091,0.883668,0.995329,0.947215
+energy_per_radar,13,13,0.915045,0.029397,0.866223,0.957965,0.913851
+position_plus_energy,13,13,0.966096,0.021688,0.935799,0.999725,0.966303
