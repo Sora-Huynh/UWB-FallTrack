@@ -1,8 +1,11 @@
 # UWB-FallTrack: three-layer fall detector
 
-Code for the ABC Challenge 2027 UWB FallTrack task: find each fall in a continuous, unsegmented
+Code for the [ABC Challenge 2027 UWB FallTrack](https://sites.google.com/view/abc2027-uwbfalltrack-challenge/the-challenge#h.qs9yvo6sbnah) task: find each fall in a continuous, unsegmented
 stream from three UWB radars (50 Hz, 368 range values per frame) and predict its start and end time.
 Ranking score: mean event F1 at tIoU 0.1, 0.3 and 0.5.
+
+- Challenge: <https://sites.google.com/view/abc2027-uwbfalltrack-challenge/the-challenge#h.qs9yvo6sbnah>
+- Dataset: <https://drive.google.com/drive/folders/1vw3cdnXMdV1sPgLtaf5lIwPpzjyIiVzT>
 
 The detector has three layers:
 
@@ -29,7 +32,8 @@ pip install -e .                               # this project (package uwb_fallt
 
 ## Data
 
-The data is not included (CC BY-NC 4.0). Unpack the challenge packages so that these folders exist:
+The data is not included (CC BY-NC 4.0). Download the training and test packages from the
+[challenge dataset folder](https://drive.google.com/drive/folders/1vw3cdnXMdV1sPgLtaf5lIwPpzjyIiVzT) and unpack them so that these folders exist:
 
 ```
 data/raw/abc2027_uwb_train_v1/streams/{train,val}/stream_XX.h5, streams_events.csv, streams_composition.csv, src/
@@ -69,6 +73,72 @@ Stream ids follow the official evaluator: `test_XX` for a folder named `train`, 
 ```bash
 python scripts/4_predict.py --streams /path/to/streams/test --model-dir saved_models/lightgbm_3layer_refit --out submissions/final.csv
 python scripts/evaluate.py --pred submissions/lightgbm_3layer_val.csv   # score a train or val CSV
+```
+
+### Pipeline diagram
+
+**Step 1: preprocessing and model inputs** (the same code runs inside step 4 for new streams)
+
+```mermaid
+flowchart TD
+    raw["Raw stream stream_XX.h5<br/>cir (3 radars, T frames, 368 values), 50 Hz"]
+    raw --> rep["Repeated frames (about 26%, held copies)<br/>replaced by linear interpolation"]
+    rep --> diff["Frame difference<br/>x(t) - x(t-1)"]
+    rep --> ema["EMA background residual<br/>x(t) - EMA(x), τ = 1 s"]
+    diff --> iq["I/Q amplitude<br/>values k and k+184 -> 184 range bins"]
+    ema --> iq
+    iq --> crop["Drop edge bins: keep bins 4-179<br/>average pairs -> 88 bins"]
+    crop --> logx["log(x + 1e-7)"]
+    logx --> chan["6 channels (6, T, 88)<br/>diff r0-r2, EMA r0-r2"]
+    chan --> stats["Per-channel mean / std<br/>fitted on the 13 train streams only<br/>saved as norm_stats.npz"]
+    chan --> norm["Normalised channels"]
+    stats --> norm
+    raw --> amp["Raw amplitude, no background removal<br/>same crop and pooling"]
+    amp --> post["6 posture-change curves<br/>static profile 2-8 s after vs before<br/>relative change and decorrelation"]
+    norm --> base["Per-frame signals per kind (diff, EMA)<br/>activity, peak, spread, spread on all radars,<br/>range-centroid speed, energy, width, radar disagreement"]
+    base --> ctx["Context over 0.5-8 s windows<br/>moving mean / max / std, before vs after,<br/>energy area, rise, fall, step"]
+    ctx --> gbm["142 LightGBM features per frame<br/>104 + 30 + 6 posture + 2 posture maxima"]
+    post --> gbm
+    norm --> curves["20 layer-2 curves<br/>mean / max / active share per channel,<br/>motion energy of diff and EMA"]
+    gbm --> curves
+```
+
+**Step 2: training** (13 train streams; `--refit` runs the same on all 18 labelled streams with the
+thresholds frozen)
+
+```mermaid
+flowchart TD
+    feats["142 features per frame<br/>frame labels: fall 1, non-fall 0, flagged fall masked"]
+    feats --> samp["Sample frames at 10 Hz<br/>weights: falls 50%, hard negatives 35%, others 15%<br/>drop frames within 2 s of flagged falls"]
+    samp --> cv1["Layer 1: LightGBM, leave one stream out<br/>-> out-of-fold probability for every frame"]
+    cv1 --> th1["Layer-1 threshold, for reports only<br/>middle of the plateau of mean F1"]
+    samp --> l1["Final layer-1 LightGBM<br/>on all training streams"]
+    cv1 --> cand["Candidates from out-of-fold probabilities<br/>smoothing 0.5 s, hysteresis high 0.2 / low 0.1"]
+    cand --> s2["Layer-2 samples<br/>positives: tIoU >= 0.1 with a fall, + 5 jittered copies per fall<br/>negatives: candidates touching no fall, candidates at 0.03,<br/>strong-motion and random intervals >= 3 s from any fall"]
+    cand --> s3["Layer-3 samples<br/>candidates and copies of each fall with edges jittered by up to 2.5 s<br/>target: distance to the true start and end"]
+    s2 --> cv2["Leave-one-stream-out CV of layers 2 and 3<br/>keep threshold: plateau of mean F1 (0.75)"]
+    s3 --> cv2
+    s2 --> cnn["Layer 2: 3 CNNs (seeds 0, 1, 2)<br/>10 s window at 25 Hz, 26 curves + probability + candidate mask"]
+    s3 --> l3["Layer 3: 2 LightGBM regressors<br/>start shift, end shift (Huber)<br/>inputs: probability and energy every 0.1 s within ±3 s of each edge"]
+    l1 --> save["saved_models/lightgbm_3layer/ (or _refit/)<br/>layer 1, CNNs, layer-2 normaliser, layer 3,<br/>norm_stats.npz, model.json (thresholds, feature names)"]
+    th1 --> save
+    cv2 --> save
+    cnn --> save
+    l3 --> save
+```
+
+**Step 4: prediction** (step 3 runs the same on the cached validation streams and scores them)
+
+```mermaid
+flowchart TD
+    h5["Any folder of stream_XX.h5"] --> pre["Step-1 preprocessing and model inputs<br/>with the saved norm_stats.npz"]
+    pre --> p1["Layer 1: fall probability for every frame"]
+    p1 --> sm["Smoothing 0.5 s + hysteresis (high 0.2, low 0.1)<br/>merge gaps < 0.8 s, drop events < 0.6 s<br/>-> candidate intervals"]
+    sm --> v2["Layer 2: 3 CNNs score each candidate<br/>score = mean(layer-1 peak, CNN probability)"]
+    v2 --> keep{"score >= 0.75?"}
+    keep -- no --> drop["dropped"]
+    keep -- yes --> b3["Layer 3: move start and end (at most ±3 s)<br/>merge overlapping events"]
+    b3 --> csv["Submission CSV<br/>stream_id, t_start, t_end, score, t_alarm<br/>checked with the official validator"]
 ```
 
 ### 1. Preprocessing
@@ -123,28 +193,44 @@ the same validation F1 (0.877) and 81 of the 82 test events.
 ## Layout
 
 ```
-scripts/
-  1_preprocess.py   2_train.py   3_validate.py   4_predict.py   evaluate.py
-src/uwb_falltrack/
-  config.py                    paths (data, cache, outputs)
-  io.py                        streams (.h5) and fall annotations
-  preprocess.py                repeated frames, background removal, I/Q amplitude, range crop and pooling, log
-  frame_groups.py              activity / join / fall phase of each training frame (hard-negative weights)
-  features/                    LightGBM features, posture-change curves, per-stream inputs and cache (store.py)
-  models/lightgbm_3layer.py    the three-layer model: training helpers, save / load, detection
-  models/gbm_cv.py             layer 1: sampling, weights, leave-one-stream-out cross-validation
-  models/layer2_cnn.py         layer 2: CNN, inputs, training
-  models/boundary_model.py     layer 3: boundary regressors
-  model_configs/lightgbm_3layer.py   every setting of the model
-  postprocess.py               probabilities -> events (smoothing, hysteresis), official scoring
-  submission.py                submission CSV
-saved_models/
-  lightgbm_3layer/             trained on the 13 train streams (validation model)
-  lightgbm_3layer_refit/       trained on all 18 labelled streams (submitted model)
-submissions/
-  final.csv                    submitted test predictions
-  lightgbm_3layer_val.csv      validation predictions of the 13-stream model
-tests/                         pytest
+UWB-FallTrack/
+├── README.md
+├── requirements.txt, pyproject.toml
+├── scripts/
+│   ├── 1_preprocess.py              # step 1: raw streams -> cached channels and model inputs
+│   ├── 2_train.py                   # step 2: train (13 streams) or --refit (18 streams)
+│   ├── 3_validate.py                # step 3: score a model on the validation streams
+│   ├── 4_predict.py                 # step 4: any folder of streams -> submission CSV
+│   └── evaluate.py                  # official evaluator on a train or val CSV
+├── src/uwb_falltrack/
+│   ├── config.py                    # paths (data, cache, outputs)
+│   ├── io.py                        # streams (.h5) and fall annotations
+│   ├── preprocess.py                # repeated frames, background removal, I/Q amplitude, range crop and pooling, log
+│   ├── frame_groups.py              # activity / join / fall phase of each training frame (hard-negative weights)
+│   ├── features/
+│   │   ├── gbm_features.py          # 142 LightGBM features per frame
+│   │   ├── posture.py               # posture-change curves from the raw amplitude
+│   │   └── store.py                 # model inputs of a stream: computed from raw, or cached
+│   ├── models/
+│   │   ├── lightgbm_3layer.py       # the three-layer model: training helpers, save / load, detection
+│   │   ├── gbm_cv.py                # layer 1: sampling, weights, leave-one-stream-out cross-validation
+│   │   ├── layer2_cnn.py            # layer 2: CNN, inputs, training
+│   │   └── boundary_model.py        # layer 3: boundary regressors
+│   ├── model_configs/
+│   │   └── lightgbm_3layer.py       # every setting of the model
+│   ├── postprocess.py               # probabilities -> events (smoothing, hysteresis), official scoring
+│   └── submission.py                # submission CSV
+├── saved_models/
+│   ├── lightgbm_3layer/             # trained on the 13 train streams (validation model)
+│   └── lightgbm_3layer_refit/       # trained on all 18 labelled streams (submitted model)
+├── submissions/
+│   ├── final.csv                    # submitted test predictions
+│   └── lightgbm_3layer_val.csv      # validation predictions of the 13-stream model
+├── tests/                           # pytest
+└── data/                            # not tracked
+    ├── raw/                         #   challenge packages
+    ├── processed/                   #   (6, T, 88) channels and norm_stats.npz (step 1)
+    └── features/                    #   model inputs per stream (step 1)
 ```
 
 Outputs that are not tracked: `data/processed/` and `data/features/` (cache of step 1), `experiments/`
