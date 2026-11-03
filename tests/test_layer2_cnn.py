@@ -1,3 +1,6 @@
+from uwb_falltrack.models.cnn_lstm import CNN_BiLSTM
+import torch
+import torch.nn as nn
 import numpy as np
 
 from uwb_falltrack.models.layer2_cnn import N_CH, WIN, Sample, StreamInput, predict, stream_curves, train_cnn, window

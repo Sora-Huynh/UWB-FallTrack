@@ -17,11 +17,10 @@ Channels are standardised with statistics of the training streams.
 from __future__ import annotations
 
 from dataclasses import dataclass
-
 import numpy as np
 import torch
 from torch import nn
-
+import torch.nn.functional as F
 from uwb_falltrack.io import RATE_HZ
 
 WINDOW_S = 10.0
@@ -74,17 +73,52 @@ def window(inp: StreamInput, start_s: float, end_s: float, shift_s: float = 0.0)
 
 
 class CNN(nn.Module):
-    def __init__(self, n_ch: int = N_CH, width: int = 32, dropout: float = 0.3):
+    """CNN-BiLSTM replacement for the original Layer 2 CNN."""
+    def __init__(self, n_ch: int = N_CH, cnn_filters: list[int] = [32, 64], lstm_hidden: int = 64, dropout: float = 0.5):
         super().__init__()
-        def block(i, o, k):
-            return nn.Sequential(nn.Conv1d(i, o, k, padding=k // 2), nn.BatchNorm1d(o), nn.ReLU())
-        self.features = nn.Sequential(block(n_ch, width, 7), nn.MaxPool1d(2), block(width, 2 * width, 5),
-                                      nn.MaxPool1d(2), block(2 * width, 2 * width, 5))
-        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(4 * width, 1))
+        
+        # 1. Spatial feature extraction (CNN Block)
+        self.conv1 = nn.Conv1d(n_ch, cnn_filters[0], kernel_size=3, padding=1)
+        self.bn1 = nn.BatchNorm1d(cnn_filters[0])
+        
+        self.conv2 = nn.Conv1d(cnn_filters[0], cnn_filters[1], kernel_size=3, padding=1)
+        self.bn2 = nn.BatchNorm1d(cnn_filters[1])
+        
+        self.pool = nn.MaxPool1d(kernel_size=2)
+        
+        # 2. Temporal context extraction (BiLSTM Block)
+        self.lstm = nn.LSTM(
+            input_size=cnn_filters[1], 
+            hidden_size=lstm_hidden, 
+            num_layers=1, 
+            batch_first=True, 
+            bidirectional=True
+        )
+        
+        # 3. Classifier Head
+        self.fc1 = nn.Linear(lstm_hidden * 2, 32)
+        self.dropout = nn.Dropout(dropout)
+        self.head = nn.Linear(32, 1)
 
     def forward(self, x):                   # x: (B, C, WIN)
-        h = self.features(x)
-        h = torch.cat([h.mean(dim=2), h.amax(dim=2)], dim=1)
+        # --- CNN Block ---
+        h = F.relu(self.bn1(self.conv1(x)))
+        h = self.pool(h)                    
+        
+        h = F.relu(self.bn2(self.conv2(h)))
+        h = self.pool(h)                    
+        
+        # --- BiLSTM Block ---
+        # Permute for LSTM: (batch, channels, seq_len) -> (batch, seq_len, channels)
+        h = h.permute(0, 2, 1)              
+        lstm_out, _ = self.lstm(h)          
+        
+        # Global Mean Pooling along the time axis (seq_len)
+        h = torch.mean(lstm_out, dim=1)     
+        
+        # --- Classifier Block ---
+        h = F.relu(self.fc1(h))
+        h = self.dropout(h)
         return self.head(h).squeeze(1)
 
 
