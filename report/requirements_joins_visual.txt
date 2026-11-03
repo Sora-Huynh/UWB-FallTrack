@@ -1,2 +1,0 @@
-# Optional PDF exporter for report/make_joins_visual_report.py; install after the repository requirements.txt.
-reportlab==5.0.1

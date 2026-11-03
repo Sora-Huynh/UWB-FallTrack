@@ -1,6 +1,6 @@
 """Shared paths of the project, in one place.
 
-Scripts, notebooks and modules read their folders from here instead of building them from
+Scripts and modules read their folders from here instead of building them from
 ``__file__``. Environment variables move the raw data elsewhere:
 
     UWB_DATA_ROOT   unpacked training package   (default data/raw/abc2027_uwb_train_v1)
@@ -12,9 +12,8 @@ What is shared, and where it lives:
   ``PROCESSED_DIR / "params.json"``; the cache is not checked against them);
 - post-processing and official scoring: ``uwb_falltrack.postprocess``.
 
-Each model keeps its own settings in ``uwb_falltrack/model_configs/<name>.py`` on its own branch and
-writes its outputs under ``model_dirs(<name>)``. Model branches add files there and do not edit this
-file, so merging them into develop does not conflict.
+The model keeps its own settings in ``uwb_falltrack/model_configs/<name>.py`` and writes its outputs
+under ``model_dirs(<name>)``.
 """
 from __future__ import annotations
 
@@ -30,7 +29,6 @@ DATA_DIR = ROOT / "data"
 DATA_ROOT = Path(os.environ.get("UWB_DATA_ROOT", DATA_DIR / "raw" / "abc2027_uwb_train_v1"))   # train + val streams
 TEST_ROOT = Path(os.environ.get("UWB_TEST_ROOT", DATA_DIR / "raw" / "abc2027_uwb_test_v1"))    # test streams
 PROCESSED_DIR = DATA_DIR / "processed"            # (6, T, 88) unscaled log amplitudes per stream
-INTERIM_DIR = DATA_DIR / "interim"                # caches of the confusion analysis
 FEATURES_DIR = DATA_DIR / "features"              # model-specific feature caches: FEATURES_DIR / <name>
 
 # ===== Outputs =====

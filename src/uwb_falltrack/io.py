@@ -50,10 +50,26 @@ def list_streams(split: str, root: Path = DATA_ROOT) -> list[str]:
     return [f"{split}_{path.stem.split('_')[1]}" for path in files]
 
 
-def load_stream(stream_id: str, root: Path = DATA_ROOT) -> tuple[np.ndarray, np.ndarray]:
+def streams_in(folder: Path) -> dict[str, Path]:
+    """``stream_XX.h5`` files of any folder, with the ids of the official ``abc2027.evaluate.stream_durations``:
+    ``test_XX`` in a folder named ``train``, ``val`` or ``test``, ``stream_XX`` in any other folder; a
+    folder without stream files is scanned one level down."""
+    folder = Path(folder)
+    files = sorted(folder.glob("stream_*.h5"))
+    if not files:
+        return {sid: p for child in sorted(d for d in folder.iterdir() if d.is_dir()) for sid, p in streams_in(child).items()}
+    split = folder.name if folder.name in {"train", "val", "test"} else "stream"
+    return {f"{split}_{int(path.stem.split('_')[1]):02d}": path for path in files}
+
+
+def load_stream_file(path: Path) -> tuple[np.ndarray, np.ndarray]:
     """Return ``cir`` with shape ``(3, T, 368)`` float32 and ``t`` in seconds."""
-    with h5py.File(stream_path(stream_id, root), "r") as handle:
+    with h5py.File(path, "r") as handle:
         return handle["cir"][:], handle["t"][:]
+
+
+def load_stream(stream_id: str, root: Path = DATA_ROOT) -> tuple[np.ndarray, np.ndarray]:
+    return load_stream_file(stream_path(stream_id, root))
 
 
 def load_events(split: str | None = None, root: Path = DATA_ROOT) -> list[FallEvent]:
@@ -85,4 +101,16 @@ def frame_labels(events: list[FallEvent], n_frames: int, rate_hz: int = RATE_HZ)
         start = max(0, int(round(event.t_start * rate_hz)))
         end = min(n_frames, int(round(event.t_end * rate_hz)))
         labels[start:end] = 1
+    return labels
+
+
+def stream_labels(stream_id: str, n_frames: int, root: Path = DATA_ROOT) -> np.ndarray:
+    """``(T,)`` int8 per frame: 1 inside an evaluated fall, 0 elsewhere, -1 inside a flagged fall
+    (low quality, needs review or ignore: masked, neither a fall nor a non-fall)."""
+    events = [e for e in load_events(root=root) if e.stream_id == stream_id]
+    good = frame_labels([e for e in events if not e.flagged], n_frames).astype(bool)
+    bad = frame_labels([e for e in events if e.flagged], n_frames).astype(bool)
+    labels = np.zeros(n_frames, dtype=np.int8)
+    labels[bad & ~good] = -1
+    labels[good] = 1
     return labels

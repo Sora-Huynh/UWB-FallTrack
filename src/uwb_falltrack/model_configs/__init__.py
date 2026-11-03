@@ -1,4 +1,4 @@
-"""Settings of each model, one module per model (``<name>.py``), added on that model's branch.
+"""Settings of each model, one module per model (``<name>.py``).
 
 Shared paths: ``uwb_falltrack.config``.
 """

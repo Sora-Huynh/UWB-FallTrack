@@ -1,7 +1,18 @@
-# UWB-FallTrack
-ABC Challenge 2027 – UWB FallTrack: Using Ultra-Wideband Radar to Detect and Localize Falls in Continuous Streams
+# UWB-FallTrack: three-layer fall detector
 
-Detect each fall in a continuous, unsegmented stream from three wall-mounted XeThru X4M200 UWB radars (50 Hz, 368 range bins) and predict its start and end time. Ranking score: mean event F1 at tIoU 0.1, 0.3 and 0.5.
+Code for the ABC Challenge 2027 UWB FallTrack task: find each fall in a continuous, unsegmented
+stream from three UWB radars (50 Hz, 368 range values per frame) and predict its start and end time.
+Ranking score: mean event F1 at tIoU 0.1, 0.3 and 0.5.
+
+The detector has three layers:
+
+1. **Proposals.** A LightGBM classifier gives a fall probability for every frame from 142 features
+   (motion statistics over several time windows, motion energy, posture change). Cutting the smoothed
+   probability at a low threshold gives candidate intervals.
+2. **Verification.** Three small 1-D CNNs (scores averaged) look at 10 s of per-frame curves around each
+   candidate. A candidate is kept when the mean of its layer-1 peak probability and its CNN probability
+   reaches the keep threshold (0.75).
+3. **Boundaries.** Two LightGBM regressors move the start and the end of each kept candidate.
 
 ## Setup
 
@@ -11,130 +22,134 @@ Python 3.10+ (developed on 3.12).
 python -m venv .venv
 # Windows: .venv\Scripts\activate    Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-pip install -e data/raw/abc2027_uwb_train_v1   # official evaluator and baselines (package abc2027)
+pip install torch                              # CPU build is enough (developed with 2.14.1)
+pip install -e data/raw/abc2027_uwb_train_v1   # official evaluator (package abc2027), from the challenge package
 pip install -e .                               # this project (package uwb_falltrack)
 ```
 
-PyTorch is not pinned: install the build matching your GPU from https://pytorch.org.
-
 ## Data
 
-Download `abc2027_uwb_train_v1.zip` (~8.2 GB, CC BY-NC 4.0) from the challenge website and unpack it into `data/raw/`, so that `data/raw/abc2027_uwb_train_v1/streams/` exists. Set `UWB_DATA_ROOT` to use another location. `data/` is not tracked by Git.
-
-| File | Content |
-|---|---|
-| `streams/{train,val}/stream_XX.h5` | `cir` `(3, T, 368)` float32, `t` seconds, `radar_serials` |
-| `streams_events.csv` | 478 annotated falls: `stream_id`, `t_start`, `t_end`, `quality`, `needs_review`, ... |
-| `streams_composition.csv` | source segments behind each train/val stream |
-
-The challenge rules forbid using the original LIARA recordings; ask the organisers before using `segments/`. The project needs only `streams/`, the CSV files, `sample_submission.csv` and `src/` + `pyproject.toml` (the `abc2027` evaluator); the zip, `segments/` and the organisers' notebooks and outputs can be deleted. Unpack the test package into `data/raw/abc2027_uwb_test_v1/`.
-
-## Project structure
+The data is not included (CC BY-NC 4.0). Unpack the challenge packages so that these folders exist:
 
 ```
-UWB-FallTrack/
-├── src/uwb_falltrack/              # Python package (pip install -e .)
-│   ├── config.py                   # shared paths (data, outputs); read them from here, not from __file__
-│   ├── model_configs/<name>.py     # settings of ONE model, created on that model's branch
-│   ├── io.py                       # streams (.h5) and fall annotations
-│   ├── preprocess.py               # repeated frames, background removal, I/Q amplitude, range crop, log
-│   ├── windows.py, postprocess.py, submission.py
-│   ├── features/                   # per-frame features of the three-layer model and their cache (store.py)
-│   ├── models/<name>.py            # model code, one module (or package) per model
-│   └── analysis*.py                # confusion analysis (notebooks/confusion_analysis)
-├── scripts/                        # evaluate.py
-│   └── <name>/                     # a model's own entry points (preprocessing, train, validate, predict, research)
-├── docs/                           # models/<name>.md, analysis plans and PR notes
-├── notebooks/                      # data_preprocessing/, confusion_analysis/, one folder per later stage
-├── report/                         # internal write-ups
-├── tests/                          # pytest
-├── data/                           # not tracked
-│   ├── raw/abc2027_uwb_train_v1/   #   streams/{train,val}, streams_events.csv, streams_composition.csv, src/ (abc2027)
-│   ├── raw/abc2027_uwb_test_v1/    #   streams/test
-│   ├── processed/                  #   (6, T, 88) unscaled log amplitudes per stream
-│   ├── features/<name>/            #   model-specific feature caches
-│   └── interim/                    #   caches of the confusion analysis
-├── saved_models/<name>/            # exported model of each model (tracked when small)
-├── experiments/<name>/             # runs, logs and reports (not tracked)
-└── submissions/<name>_<split>.csv  # submission files
+data/raw/abc2027_uwb_train_v1/streams/{train,val}/stream_XX.h5, streams_events.csv, streams_composition.csv, src/
+data/raw/abc2027_uwb_test_v1/streams/test/stream_XX.h5
 ```
 
-**Config.** Shared paths live in `src/uwb_falltrack/config.py` (`UWB_DATA_ROOT` and `UWB_TEST_ROOT` move the raw data). Preprocessing settings stay in `preprocess.py`, and `run_preprocessing.py` writes the ones it used to `data/processed/params.json`. The cache is not checked against them, so rerun with `--overwrite` after changing preprocessing.
+`UWB_DATA_ROOT` and `UWB_TEST_ROOT` point to other locations. `streams_composition.csv` is only read
+during training, to weight hard negatives; it is never a model input.
 
-**One model per branch.** Each model gets a short `<name>` (e.g. `lightgbm_3layer`, `gru`, `transformer`, `linear_svm`) and only *adds* files named after it: `model_configs/<name>.py` for its settings, `models/<name>.py` for its code, `scripts/<name>/` for its commands, `docs/models/<name>.md` for how to run it and its results. Outputs go to `config.model_dirs("<name>")` (`saved_models/<name>/`, `experiments/<name>/`, `data/features/<name>/`, `submissions/<name>_test.csv`). Shared files (`config.py`, `preprocess.py`, `postprocess.py`, this README) change only through their own PR, so model branches merge into `develop` without conflicts.
+## Reproduce the submission
 
-## LightGBM three-layer model (this branch)
-
-The chosen model of this branch is documented in [docs/models/lightgbm_3layer.md](docs/models/lightgbm_3layer.md): settings in `src/uwb_falltrack/model_configs/lightgbm_3layer.py`, commands in `scripts/lightgbm_3layer/`, exported model in `saved_models/lightgbm_3layer/`.
+The checkpoints are included, so the submitted file can be rebuilt without training:
 
 ```bash
-python scripts/lightgbm_3layer/run_preprocessing.py
-python scripts/lightgbm_3layer/train.py
-python scripts/lightgbm_3layer/validate.py
-python scripts/lightgbm_3layer/predict.py
+python scripts/4_predict.py
 ```
 
-## Evaluate
+This runs `saved_models/lightgbm_3layer_refit/` on `data/raw/abc2027_uwb_test_v1/streams/test` and writes
+`submissions/final.csv` (81 events), checked with the official validator. About one minute on CPU.
+
+## Pipeline
+
+| Step | Command | What it does | Time (CPU) |
+|---|---|---|---|
+| 1 | `python scripts/1_preprocess.py` | Preprocesses train, val and test streams into the cache used by steps 2 and 3 | slow the first time; cached streams are skipped |
+| 2 | `python scripts/2_train.py` | Trains on the 13 train streams -> `saved_models/lightgbm_3layer/` | ~40 min |
+| 3 | `python scripts/3_validate.py` | Scores that model on the 5 val streams with the official evaluator | ~1 min |
+| 2b | `python scripts/2_train.py --refit` | Same configuration on all 18 labelled streams -> `saved_models/lightgbm_3layer_refit/` | ~7 min |
+| 4 | `python scripts/4_predict.py [--streams DIR] [--model-dir DIR] [--out FILE]` | Detects falls in any folder of streams and writes a submission CSV | ~1 min for the test set |
+
+**Step 4 on other data.** `--streams` takes any folder of `stream_XX.h5` files (`cir` of shape
+`(3, T, 368)`, 50 Hz). Each stream is preprocessed on the fly with the normalisation statistics saved in
+the model folder (`norm_stats.npz`), so step 4 needs neither the training data nor the cache of step 1.
+Stream ids follow the official evaluator: `test_XX` for a folder named `train`, `val` or `test`,
+`stream_XX` otherwise.
 
 ```bash
-python scripts/evaluate.py --pred submissions/lightgbm_3layer_val.csv
+python scripts/4_predict.py --streams /path/to/streams/test --model-dir saved_models/lightgbm_3layer_refit --out submissions/final.csv
+python scripts/evaluate.py --pred submissions/lightgbm_3layer_val.csv   # score a train or val CSV
 ```
 
-Scores only the chosen split (`--split val` by default) with low-quality and `needs_review` falls ignored, as on the official test. The command in the challenge README scores train and val together and under-reports validation scores.
+### 1. Preprocessing
 
-| Method (val, 67 evaluated falls) | F1 mean | F1 @0.1 / 0.3 / 0.5 |
-|---|---|---|
-| Energy baseline (organisers) | 0.315 | 0.358 / 0.338 / 0.249 |
-| LightGBM R8 alone | 0.860 | 0.931 / 0.916 / 0.733 |
-| Chosen: three layers (R8 + CNN + boundaries) | 0.877 | 0.954 / 0.892 / 0.785 |
+Per stream and radar: frames that repeat the previous one (about 26%, held copies) are replaced by
+linear interpolation; background removal by frame difference and by an exponential moving average
+residual (τ = 1 s); I/Q amplitude (values `k` and `k + 184` are the I and Q of one range bin); range
+bins 4–179 kept and averaged in pairs; `log(x + 1e-7)`. This gives six channels `(6, T, 88)`:
+difference and EMA residual for each radar. Per-channel mean and standard deviation are fitted on the
+train streams only. Then the model inputs per frame: 142 LightGBM features, six posture-change curves
+from the raw amplitude (static range profile a few seconds after versus before), and 20 curves for the
+CNNs. No feature uses the absolute range position. Nothing else is fitted, so val and test streams are
+processed like train.
 
-## Data findings
+### 2. Training
 
-**Data rule.** Every design choice is made on the 13 training streams only; the 5 validation streams are kept for the final evaluation. Comparisons use all training streams; detailed checks use the two training streams where repeated frames are worst, `train_02` (longest runs) and `train_04` (most copies), chosen by ranking all 13 streams on three repetition measures. The switch from earlier validation-based checks is recorded in `docs/train_only_redesign.md`; no choice changed.
+- **Layer 1.** Leave-one-stream-out cross-validation on the training streams gives out-of-fold
+  probabilities and the layer-1 threshold (middle of the plateau of mean F1). Training frames are
+  sampled at 10 Hz and weighted: falls 50%, hard negatives (joins between recordings, post-fall,
+  walking, housework, cooking, putting on a jacket or shoes) 35%, other frames 15%. Flagged falls (low quality, needs review, ignore)
+  and frames within 2 s of them are left out.
+- **Layers 2 and 3** are trained on the out-of-fold layer-1 output, which is what they see on new
+  streams. Layer-2 positives: candidates with tIoU >= 0.1 with an evaluated fall, plus 5 jittered copies
+  of each fall; negatives: candidates touching no fall, candidates at a very low threshold, and
+  intervals on strong motion or at random at least 3 s from any fall. Layer-3 targets: the distance from
+  each candidate edge to the true edge, on out-of-fold candidates and jittered copies of each fall.
+- **Keep threshold.** Cross-validation of layers 2 and 3 on train, same plateau rule. Then every layer is
+  trained on all training streams. All settings: `src/uwb_falltrack/model_configs/lightgbm_3layer.py`.
+- **Refit** (`--refit`). Once the configuration was final, the same steps on all 18 labelled streams,
+  with the keep and layer-1 thresholds frozen from the 13-stream model. This is the submitted model; it
+  has no validation score.
 
-**Repeated frames.** About 26% of frames (24.2–28.0% per training stream and radar) are exact copies of the previous frame. Consecutive real frames share at most 3 of 368 values, and no pair shares 4–367, so these are held copies rather than coincidences. The share is 24.2–28.0% on every training stream and radar (mean 26.3%), so it is a property of the recording system, not of particular streams. Most copies are single frames, but runs reach 74 frames (about 1.5 s, `train_02`). Repeats are spaced mostly 2–4 frames apart and occur on all three radars at once. This is consistent with radars captured synchronously at about 37 Hz and placed on the 50 Hz grid by holding the last frame. Preprocessing replaces held frames by linear interpolation.
+### Scores
 
-**I/Q layout.** The 368 values per frame are the I and Q components of 184 range bins: value `k` and value `k+184` belong to the same bin. Evidence on `train_02` and `train_04`: the motion profiles of both halves overlap (r = 0.64–0.98, lowered only by an edge spike at position 183); over time `k` and `k+184` are uncorrelated (median r ≈ −0.005) while neighbouring positions are not (0.77), with equal energy; the complex signal `I + jQ` rotates in a definite direction, with the spectral asymmetry peaking exactly at offset 184 (0.282 against 0.059 when pairing two radars); three neighbouring bins rotate the same way in 71% of windows (25% by chance); and the rotation direction follows the direction of movement in range with the same sign on all radars (r = −0.20 to −0.48, controls between −0.11 and +0.08). Which half is I and which is Q is unknown; it does not affect the amplitude.
+Validation, 5 streams, 67 evaluated falls, flagged falls ignored as on the test set (step 3):
 
-**Edge bins.** Range bins 0–3 are irregular and bin 183 shows a jump in motion on all three radars (4–6 times bins 176–180); they are dropped.
+| Model (trained on the 13 train streams) | F1 mean | F1 @0.1 | F1 @0.3 | F1 @0.5 | TP / FP / FN @0.3 |
+|---|---|---|---|---|---|
+| Layer 1 alone | 0.860 | 0.931 | 0.916 | 0.733 | 60 / 4 / 7 |
+| Three layers | **0.877** | 0.954 | 0.892 | 0.785 | 58 / 5 / 9 |
 
-**Segment joins.** Streams are concatenations of separate recordings with different static backgrounds. An EMA background residual jumps at each join and decays over several seconds, which looks like an event; frame differencing reacts for a single frame only. Around the 17 evaluated falls of `train_02`, the join peak exceeds the fall peak in 16 cases with the EMA (τ = 1 s) and 1 with the frame difference.
+The keep rule (mean of the layer-1 and layer-2 scores) was chosen after looking at validation, so this
+score is somewhat optimistic.
 
-**Static shortcut.** As the organisers note, falls were recorded on mats at three fixed positions, so the static profile after a fall is itself informative.
+## Reproducibility
 
-### Background removal
+Seeds are fixed (`SEED = 2027`). Rerunning `2_train.py --refit` on the same machine gave byte-identical
+checkpoints and the same `final.csv`. CNN training on CPU may differ slightly across machines or
+library versions; an earlier rerun of the 13-stream training gave keep threshold 0.80 instead of 0.75,
+the same validation F1 (0.877) and 81 of the 82 test events.
 
-Frame-level AUC of per-frame motion energy (sum of squares over radars and bins) against fall frames, flagged falls excluded. No model is trained here; this ranks how much fall information each input carries, and is not the event-level score.
+## Layout
 
-| Input (13 training streams) | Raw | 0.5 s smoothed |
-|---|---|---|
-| EMA residual, τ = 1 s | 0.879 | 0.889 |
-| EMA residual, τ = 2 s | – | 0.873 |
-| EMA residual, τ = 3 s | – | 0.870 |
-| Frame difference | 0.780 | **0.930** |
-| Frame difference + repeated-frame interpolation | **0.910** | 0.929 |
+```
+scripts/
+  1_preprocess.py   2_train.py   3_validate.py   4_predict.py   evaluate.py
+src/uwb_falltrack/
+  config.py                    paths (data, cache, outputs)
+  io.py                        streams (.h5) and fall annotations
+  preprocess.py                repeated frames, background removal, I/Q amplitude, range crop and pooling, log
+  frame_groups.py              activity / join / fall phase of each training frame (hard-negative weights)
+  features/                    LightGBM features, posture-change curves, per-stream inputs and cache (store.py)
+  models/lightgbm_3layer.py    the three-layer model: training helpers, save / load, detection
+  models/gbm_cv.py             layer 1: sampling, weights, leave-one-stream-out cross-validation
+  models/layer2_cnn.py         layer 2: CNN, inputs, training
+  models/boundary_model.py     layer 3: boundary regressors
+  model_configs/lightgbm_3layer.py   every setting of the model
+  postprocess.py               probabilities -> events (smoothing, hysteresis), official scoring
+  submission.py                submission CSV
+saved_models/
+  lightgbm_3layer/             trained on the 13 train streams (validation model)
+  lightgbm_3layer_refit/       trained on all 18 labelled streams (submitted model)
+submissions/
+  final.csv                    submitted test predictions
+  lightgbm_3layer_val.csv      validation predictions of the 13-stream model
+tests/                         pytest
+```
 
-Frame differencing beats every EMA variant on each of the 13 training streams once smoothed. Longer EMA time constants do worse because the residual keeps a tail after the person is lying still, which is labelled as non-fall. Interpolating repeated frames removes the sawtooth in raw differences; smoothing hides most of that effect. Whether interpolation helps models that see raw frames is still to be tested at event level.
+Outputs that are not tracked: `data/processed/` and `data/features/` (cache of step 1), `experiments/`
+(cross-validation and validation reports).
 
-Current choice: frame difference (main) and EMA τ = 1 s (posture change), both after interpolation.
-
-## Confusion analysis
-
-Stage 01 uses motion energy after repeated-frame interpolation and 0.5 s smoothing. Each of 13 leave-one-stream-out folds fits its threshold on valid fall frames from the other 12 training streams. OOF frame recall is 89.96%, while mean event F1 is 0.2004 with 147.53 false alarms per hour. This is an internal training analysis: reused ADL source recordings limit independence between streams.
-
-Run `python -m uwb_falltrack.analysis_scores`, then open [notebook 01](notebooks/confusion_analysis/01_fall_likeness.ipynb). Results are written to `experiments/fall_likeness_train_only/`. The [Vietnamese analysis](report/fall_likeness_vi.md) explains the evidence, method and limitations; its main section and appendix are included in [the shared report source](report/report_vi.tex). To regenerate the Markdown, LaTeX, figures and standalone PDF, install `report/requirements_fall_likeness.txt` and run `python report/make_fall_likeness_report.py`.
-
-## Status
-
-| Component | State |
-|---|---|
-| Data loading, submission I/O, split-aware evaluator | done |
-| Preprocessing: repeated-frame interpolation, background removal | done |
-| Preprocessing: I/Q amplitude, range pooling, log + normalisation, cached features | done |
-| Confusion analysis: groups and energy-based confusion (steps 00–01) | implemented; review pending; later steps in progress |
-| Energy-score post-processing and internal event-level evaluation | implemented in confusion analysis |
-| Three-layer model: training, export, validation, test prediction | done (`scripts/lightgbm_3layer/train.py`, `validate.py`, `predict.py`) |
-
-## Citation
+## Data citation
 
 Please cite the dataset papers listed in `data/raw/abc2027_uwb_train_v1/README.md`.

@@ -1,9 +1,8 @@
 import numpy as np
 import pytest
 
-from uwb_falltrack.analysis import GROUP_INDEX
-from uwb_falltrack.models.gbm_cv import Sampling, TrainStream, cluster_features, sample_weights, training_rows
-import pandas as pd
+from uwb_falltrack.frame_groups import GROUP_INDEX
+from uwb_falltrack.models.gbm_cv import Sampling, TrainStream, sample_weights, training_rows
 
 
 def stream(n=2000):
@@ -50,10 +49,3 @@ def test_bad_shares_rejected():
     with pytest.raises(ValueError):
         sample_weights(y, kind, Sampling(fall_share=0.7, hard_share=0.4))
 
-
-def test_cluster_keeps_most_important_of_correlated_pair():
-    rng = np.random.default_rng(0)
-    a = rng.normal(size=500)
-    X = np.c_[a, a * 2 + 1e-3 * rng.normal(size=500), rng.normal(size=500)]
-    keep = cluster_features(X, ["a", "a2", "b"], pd.Series({"a": 1.0, "a2": 5.0, "b": 0.1}), 0.9)
-    assert sorted(keep) == ["a2", "b"]

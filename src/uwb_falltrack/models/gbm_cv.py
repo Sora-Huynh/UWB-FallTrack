@@ -19,7 +19,7 @@ import pandas as pd
 from scipy.ndimage import maximum_filter1d
 from sklearn.metrics import average_precision_score
 
-from uwb_falltrack.analysis import GROUPS
+from uwb_falltrack.frame_groups import GROUPS
 from uwb_falltrack.model_configs.lightgbm_3layer import FLAG_MARGIN_S, THRESHOLD_GRID
 from uwb_falltrack.io import RATE_HZ
 from uwb_falltrack.postprocess import choose_plateau, events_from_probs, score, summary, sweep
@@ -130,52 +130,3 @@ def run_cv(streams: list[TrainStream], params: dict, sampling: Sampling, feature
     return CVResult(oof, table, hi, summ, float(average_precision_score(labels[keep] == 1, probs[keep])),
                     float(train_aps[0]), rec)
 
-
-def permutation_importance_ap(streams: list[TrainStream], params: dict, sampling: Sampling, names: list[str],
-                              n_repeats: int = 1, seed: int = 0, verbose: bool = True) -> pd.DataFrame:
-    """Drop in out-of-fold frame AP when one feature is shuffled in the held-out stream.
-
-    Uses the held-out frames sampled at 10 Hz (flagged frames left out). A small drop means the
-    model does not need the feature, given the others.
-    """
-    rng = np.random.default_rng(seed)
-    rows = [training_rows(s, sampling) for s in streams]
-    base_p, perm_p, ys = [], {j: [] for j in range(len(names))}, []
-    for k, held in enumerate(streams):
-        tr = [i for i in range(len(streams)) if i != k]
-        X = np.concatenate([streams[i].X[rows[i][0]] for i in tr])
-        y = np.concatenate([rows[i][1] for i in tr])
-        kind = np.concatenate([rows[i][2] for i in tr])
-        model = lgb.LGBMClassifier(**params)
-        model.fit(X, y, sample_weight=sample_weights(y, kind, sampling))
-        idx = np.arange(0, len(held.labels), 5)
-        idx = idx[held.labels[idx] >= 0]
-        Xh, yh = held.X[idx].copy(), held.labels[idx] == 1
-        ys.append(yh)
-        base_p.append(model.predict_proba(Xh)[:, 1])
-        for j in range(len(names)):
-            drops = []
-            for _ in range(n_repeats):
-                saved = Xh[:, j].copy()
-                Xh[:, j] = rng.permutation(saved)
-                drops.append(model.predict_proba(Xh)[:, 1])
-                Xh[:, j] = saved
-            perm_p[j].append(np.mean(drops, axis=0))
-        if verbose:
-            print(f"  permutation fold {k + 1}/{len(streams)} done", flush=True)
-    y_all = np.concatenate(ys)
-    base = average_precision_score(y_all, np.concatenate(base_p))
-    drop = [base - average_precision_score(y_all, np.concatenate(perm_p[j])) for j in range(len(names))]
-    return pd.DataFrame({"feature": names, "ap_drop": drop}).sort_values("ap_drop", ascending=False).reset_index(drop=True)
-
-
-def cluster_features(X: np.ndarray, names: list[str], importance: pd.Series, threshold: float = 0.9) -> list[str]:
-    """Group features whose |Spearman correlation| >= ``threshold`` and keep the most important of each group."""
-    from scipy.cluster.hierarchy import fcluster, linkage
-    from scipy.spatial.distance import squareform
-    R = pd.DataFrame(X, columns=names).rank().corr().to_numpy()
-    D = 1 - np.abs(R)
-    np.fill_diagonal(D, 0)
-    labels = fcluster(linkage(squareform(D, checks=False), "average"), 1 - threshold, "distance")
-    df = pd.DataFrame({"feature": names, "cluster": labels, "imp": importance.reindex(names).fillna(0).values})
-    return df.sort_values("imp", ascending=False).groupby("cluster").head(1)["feature"].tolist()

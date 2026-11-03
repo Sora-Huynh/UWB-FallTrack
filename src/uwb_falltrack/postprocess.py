@@ -5,7 +5,7 @@
    ``lo = lo_ratio * hi`` and reaches the high threshold ``hi`` somewhere inside it. The high
    threshold decides *whether* there is a fall, the low one *where its edges are*.
 3. Merge regions separated by less than ``merge_gap_s`` and drop regions shorter than ``min_len_s``
-   (the same 0.8 s / 0.6 s rules as the confusion analysis).
+   (0.8 s / 0.6 s).
 4. Score with the official evaluator, flagged falls ignored as on the test set.
 """
 from __future__ import annotations

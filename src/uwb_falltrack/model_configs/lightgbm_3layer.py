@@ -1,13 +1,13 @@
 """Settings of the three-layer model: LightGBM R8 proposals -> CNN verification -> boundary regression.
 
-Model code: ``uwb_falltrack.models.lightgbm_3layer``; commands: ``scripts/lightgbm_3layer/``;
-notes and scores: ``docs/models/lightgbm_3layer.md``. Shared paths: ``uwb_falltrack.config``.
+Model code: ``uwb_falltrack.models.lightgbm_3layer``; commands: ``scripts/1_preprocess.py`` to
+``scripts/4_predict.py``; notes and scores: ``README.md``. Shared paths: ``uwb_falltrack.config``.
 """
 from __future__ import annotations
 
 import numpy as np
 
-from uwb_falltrack.config import model_dirs
+from uwb_falltrack.config import SUBMISSIONS_DIR, model_dirs
 
 NAME = "lightgbm_3layer"
 DIRS = model_dirs(NAME)
@@ -18,6 +18,7 @@ MODEL_DIR = DIRS.saved                            # saved_models/lightgbm_3layer
 RESULTS_DIR = DIRS.results                        # experiments/lightgbm_3layer: train CV and val reports
 REFIT_DIR = MODEL_DIR.with_name(f"{NAME}_refit")  # saved_models/lightgbm_3layer_refit: same model on train + val
 REFIT_RESULTS_DIR = RESULTS_DIR / "refit"         # out-of-fold output of the refit
+FINAL_SUBMISSION = SUBMISSIONS_DIR / "final.csv"  # test submission of the refit model
 GBM_FEATURES_DIR = DIRS.features / "gbm"          # (T, 142) LightGBM features per stream, names.json
 POSTURE_DIR = DIRS.features / "posture"           # (T, 6) posture-change curves per stream
 CNN_CURVES_DIR = DIRS.features / "cnn_curves"     # (20, T) layer-2 input curves per stream

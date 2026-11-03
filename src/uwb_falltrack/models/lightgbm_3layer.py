@@ -14,9 +14,8 @@ Negatives besides the candidates: layer-1 candidates at the very low threshold `
 ``N_MOTION`` intervals per stream centred on strong motion (top 10 % of the 0.5 s difference energy:
 activities, joins) and ``N_RANDOM`` random intervals, all at least ``NEG_MARGIN_S`` from any fall.
 
-Training (``scripts/lightgbm_3layer/train.py``) and the research script
-``scripts/lightgbm_3layer/research/layer2_cv.py`` share the functions below; ``ThreeLayerModel`` is the
-exported model (``MODEL_DIR``). Settings: ``uwb_falltrack.model_configs.lightgbm_3layer``.
+Training (``scripts/2_train.py``) uses the functions below; ``ThreeLayerModel`` is the exported model
+(``MODEL_DIR``, ``REFIT_DIR``). Settings: ``uwb_falltrack.model_configs.lightgbm_3layer``.
 """
 from __future__ import annotations
 
@@ -30,7 +29,7 @@ import torch
 
 from abc2027.evaluate import temporal_iou
 from uwb_falltrack.model_configs import lightgbm_3layer as C
-from uwb_falltrack.features import store
+from uwb_falltrack.features.store import StreamFeatures
 from uwb_falltrack.io import RATE_HZ, load_events
 from uwb_falltrack.models.boundary_model import BoundaryModel, Signals
 from uwb_falltrack.models.layer2_cnn import CNN, Normaliser, Sample, StreamInput, predict, train_cnn
@@ -58,21 +57,15 @@ def label(c: dict, falls: list, flagged: list) -> int | None:
     return 0 if best == 0 else None
 
 
-def layer2_samples(k: int, cands: list, extra: list, energy: np.ndarray, falls: list, flagged: list, rng,
-                   boost: int = 1) -> list[Sample]:
-    """Layer-2 training samples of stream ``k``. ``boost`` (research): every ``Chute04`` counts that
-    many times."""
-    def repeats(c: dict) -> int:
-        best = max(falls, key=lambda f: temporal_iou(c["t_start"], c["t_end"], f[0], f[1]))
-        return boost if best[2] == "Chute04" else 1
-
+def layer2_samples(k: int, cands: list, extra: list, energy: np.ndarray, falls: list, flagged: list, rng) -> list[Sample]:
+    """Layer-2 training samples of stream ``k``."""
     out = []
     for c in cands:
         y = label(c, falls, flagged)
         if y is not None:
-            out += [Sample(k, c["t_start"], c["t_end"], y, "pos" if y == 1 else "hard")] * (repeats(c) if y == 1 else 1)
-    for t0, t1, ft in falls:
-        for _ in range(C.N_JITTER * (boost if ft == "Chute04" else 1)):
+            out.append(Sample(k, c["t_start"], c["t_end"], y, "pos" if y == 1 else "hard"))
+    for t0, t1, _ in falls:
+        for _ in range(C.N_JITTER):
             out.append(Sample(k, t0 + rng.uniform(-1, 1), t1 + rng.uniform(-1, 1), 1, "pos"))
     out += [Sample(k, c["t_start"], c["t_end"], 0, "hard") for c in extra if label(c, falls, flagged) == 0]
     t = np.arange(len(energy)) / RATE_HZ
@@ -88,13 +81,13 @@ def layer2_samples(k: int, cands: list, extra: list, energy: np.ndarray, falls: 
     return out
 
 
-def signals(stream_id: str, prob: np.ndarray, extra: np.ndarray | None = None) -> Signals:
+def signals(feat: StreamFeatures, prob: np.ndarray) -> Signals:
     """Layer-3 input signals of one stream."""
-    return Signals.build(prob, *store.energy(stream_id), extra=extra)
+    return Signals.build(prob, *feat.energy())
 
 
-def cnn_input(stream_id: str, prob: np.ndarray, with_posture: bool = C.USE_POSTURE) -> StreamInput:
-    return StreamInput(store.cnn_curves(stream_id, with_posture), prob.astype(np.float32))
+def cnn_input(feat: StreamFeatures, prob: np.ndarray, with_posture: bool = C.USE_POSTURE) -> StreamInput:
+    return StreamInput(feat.cnn_curves(with_posture), prob.astype(np.float32))
 
 
 def fit_cnns(inputs: list[StreamInput], samples: list[Sample], seeds=C.CNN_SEEDS, shares: dict | None = None) -> list[CNN]:
@@ -165,22 +158,23 @@ class ThreeLayerModel:
     layer3: BoundaryModel
     keep_threshold: float
     layer1_threshold: float           # layer 1 alone (for reports only)
+    features: list[str]               # LightGBM feature names, in column order
+    stats: dict[str, np.ndarray]      # per-channel normalisation of the (6, T, 88) channels, fitted on train
     with_posture: bool = C.USE_POSTURE
     keep_score: str = C.KEEP_SCORE
     proposal_hi: float = C.PROPOSAL_HI
 
-    def layer1_probs(self, stream_id: str) -> np.ndarray:
-        return self.layer1.predict(np.asarray(store.gbm(stream_id)))
+    def layer1_probs(self, feat: StreamFeatures) -> np.ndarray:
+        if feat.names != self.features:
+            raise ValueError("stream features do not match the saved model")
+        return self.layer1.predict(np.asarray(feat.gbm))
 
-    def detect(self, probs: dict[str, np.ndarray]) -> dict[str, list[dict]]:
-        """Fall events per stream from the layer-1 probabilities of each stream."""
-        out = {}
-        for s, p in probs.items():
-            inp = self.norm.apply(cnn_input(s, p, self.with_posture))
-            c = events_from_probs(p, self.proposal_hi)
-            kept = keep(c, score_with(self.cnns, inp, c), self.keep_threshold, self.keep_score)
-            out[s] = refine(self.layer3, signals(s, p), kept)
-        return out
+    def detect_stream(self, feat: StreamFeatures, prob: np.ndarray) -> list[dict]:
+        """Fall events of one stream from its features and layer-1 probabilities."""
+        inp = self.norm.apply(cnn_input(feat, prob, self.with_posture))
+        c = events_from_probs(prob, self.proposal_hi)
+        kept = keep(c, score_with(self.cnns, inp, c), self.keep_threshold, self.keep_score)
+        return refine(self.layer3, signals(feat, prob), kept)
 
     def save(self, d: Path = C.MODEL_DIR) -> None:
         d = Path(d)
@@ -188,19 +182,19 @@ class ThreeLayerModel:
         self.layer1.save_model(str(d / "layer1_lgbm.txt"))
         torch.save([m.state_dict() for m in self.cnns], d / "layer2_cnn.pt")
         np.savez(d / "layer2_norm.npz", mean=self.norm.mean, std=self.norm.std)
+        np.savez(d / "norm_stats.npz", **self.stats)
         self.layer3.start.booster_.save_model(str(d / "layer3_start.txt"))
         self.layer3.end.booster_.save_model(str(d / "layer3_end.txt"))
         meta = {"keep_threshold": self.keep_threshold, "layer1_threshold": self.layer1_threshold,
                 "with_posture": self.with_posture, "keep_score": self.keep_score, "proposal_hi": self.proposal_hi,
                 "layer3": {"win_s": self.layer3.win_s, "max_move_s": self.layer3.max_move_s},
-                "features": store.gbm_names()}
+                "features": self.features}
         (d / "model.json").write_text(json.dumps(meta, indent=1))
 
     @classmethod
     def load(cls, d: Path = C.MODEL_DIR) -> "ThreeLayerModel":
         d = Path(d)
         meta = json.loads((d / "model.json").read_text())
-        assert meta["features"] == store.gbm_names(), "feature cache does not match the saved model"
         norm = np.load(d / "layer2_norm.npz")
         n_ch = len(norm["mean"]) + 2
         cnns = []
@@ -211,5 +205,5 @@ class ThreeLayerModel:
         l3 = BoundaryModel(_Booster(d / "layer3_start.txt"), _Booster(d / "layer3_end.txt"),
                            meta["layer3"]["win_s"], meta["layer3"]["max_move_s"])
         return cls(lgb.Booster(model_file=str(d / "layer1_lgbm.txt")), cnns, Normaliser(norm["mean"], norm["std"]), l3,
-                   meta["keep_threshold"], meta["layer1_threshold"], meta["with_posture"], meta["keep_score"],
-                   meta["proposal_hi"])
+                   meta["keep_threshold"], meta["layer1_threshold"], meta["features"], dict(np.load(d / "norm_stats.npz")),
+                   meta["with_posture"], meta["keep_score"], meta["proposal_hi"])
