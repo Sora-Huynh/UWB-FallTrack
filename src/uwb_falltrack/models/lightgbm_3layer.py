@@ -1,9 +1,9 @@
-"""The chosen detector: LightGBM proposals -> CNN verification -> boundary regression.
+"""The chosen detector: LightGBM proposals -> CNN-BiLSTM verification -> boundary regression.
 
 1. Layer 1 (LightGBM, run R8, features v3) gives a fall probability per frame; cut at the low
    threshold ``PROPOSAL_HI`` it gives candidate intervals, so that most falls get one.
-2. Layer 2 (``CNN_SEEDS`` small CNNs, scores averaged) scores each candidate from 10 s of curves
-   around it. A candidate is kept when the mean of its layer-1 peak probability and its layer-2
+2. Layer 2 (``CNN_SEEDS`` small CNN-BiLSTMs, scores averaged) scores each candidate from 10 s of curves
+   around it. A candidate is kept when the combined score of its layer-1 peak probability and its layer-2
    probability (``KEEP_SCORE``) reaches the keep threshold, chosen on train cross-validation.
 3. Layer 3 (two LightGBM regressors) moves the start and end of each kept candidate.
 
@@ -35,8 +35,14 @@ from uwb_falltrack.models.boundary_model import BoundaryModel, Signals
 from uwb_falltrack.models.layer2_cnn import CNN, Normaliser, Sample, StreamInput, predict, train_cnn
 from uwb_falltrack.postprocess import events_from_probs
 
-COMBINE = {"l2": lambda p1, p2: p2, "mean": lambda p1, p2: (p1 + p2) / 2,
-           "geo": lambda p1, p2: np.sqrt(p1 * p2), "min": lambda p1, p2: min(p1, p2)}
+COMBINE = {
+    "l2": lambda p1, p2: p2,
+    "mean": lambda p1, p2: (p1 + p2) / 2,
+    "w_l2": lambda p1, p2: 0.35 * p1 + 0.65 * p2,
+    "geo": lambda p1, p2: np.sqrt(p1 * p2),
+    "geo_w": lambda p1, p2: (p1 ** 0.35) * (p2 ** 0.65),
+    "min": lambda p1, p2: min(p1, p2),
+}
 
 
 def falls_of(split: str) -> tuple[dict, dict]:

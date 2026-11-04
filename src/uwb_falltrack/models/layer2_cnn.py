@@ -1,4 +1,4 @@
-"""Layer 2 of the three-layer detector: a small 1-D CNN that verifies each candidate fall.
+"""Layer 2 of the three-layer detector: a hybrid CNN-BiLSTM that verifies each candidate fall.
 
 Layer 1 (LightGBM, low threshold) proposes candidate intervals. Layer 2 looks at ``WINDOW_S``
 seconds of per-frame curves centred on the candidate and outputs the probability that it is a real
@@ -17,12 +17,15 @@ Channels are standardised with statistics of the training streams.
 from __future__ import annotations
 
 from dataclasses import dataclass
+
 import numpy as np
 import torch
 from torch import nn
 import torch.nn.functional as F
+from torch.utils.data import DataLoader, Dataset
+
 from uwb_falltrack.io import RATE_HZ
-from torch.utils.data import Dataset, DataLoader
+
 WINDOW_S = 10.0
 DOWN = 2                                   # 50 Hz -> 25 Hz
 RATE = RATE_HZ // DOWN
@@ -73,53 +76,53 @@ def window(inp: StreamInput, start_s: float, end_s: float, shift_s: float = 0.0)
 
 
 class CNN(nn.Module):
-    """CNN-BiLSTM replacement for the original Layer 2 CNN."""
-    def __init__(self, n_ch: int = N_CH, cnn_filters: list[int] = [32, 64], lstm_hidden: int = 64, dropout: float = 0.5):
+    """Hybrid CNN-BiLSTM verifier with dual mean+max temporal pooling for Layer 2."""
+    def __init__(self, n_ch: int = N_CH, cnn_filters: tuple[int, int] = (48, 64), lstm_hidden: int = 64, dropout: float = 0.35):
         super().__init__()
-        
-        # 1. Spatial feature extraction (CNN Block)
-        self.conv1 = nn.Conv1d(n_ch, cnn_filters[0], kernel_size=3, padding=1)
+        # 1. Multi-scale spatial-temporal feature extraction (CNN Block)
+        self.conv1 = nn.Conv1d(n_ch, cnn_filters[0], kernel_size=5, padding=2)
         self.bn1 = nn.BatchNorm1d(cnn_filters[0])
-        
+
         self.conv2 = nn.Conv1d(cnn_filters[0], cnn_filters[1], kernel_size=3, padding=1)
         self.bn2 = nn.BatchNorm1d(cnn_filters[1])
-        
-        self.pool = nn.MaxPool1d(kernel_size=2)
-        
-        # 2. Temporal context extraction (BiLSTM Block)
-        self.lstm = nn.LSTM(
-            input_size=cnn_filters[1], 
-            hidden_size=lstm_hidden, 
-            num_layers=1, 
-            batch_first=True, 
-            bidirectional=True
-        )
-        
-        # 3. Classifier Head
-        self.fc1 = nn.Linear(lstm_hidden * 2, 32)
-        self.dropout = nn.Dropout(dropout)
-        self.head = nn.Linear(32, 1)
 
-    def forward(self, x):                   # x: (B, C, WIN)
+        self.pool = nn.MaxPool1d(kernel_size=2)
+
+        # 2. Bidirectional Temporal Context Extraction (BiLSTM Block)
+        self.lstm = nn.LSTM(
+            input_size=cnn_filters[1],
+            hidden_size=lstm_hidden,
+            num_layers=1,
+            batch_first=True,
+            bidirectional=True,
+        )
+
+        # 3. Dual-Pooled (Mean + Max) Classifier Head
+        self.fc1 = nn.Linear(lstm_hidden * 4, 64)
+        self.dropout = nn.Dropout(dropout)
+        self.head = nn.Linear(64, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:   # x: (B, C, WIN)
         # --- CNN Block ---
-        h = F.relu(self.bn1(self.conv1(x)))
-        h = self.pool(h)                    
-        
-        h = F.relu(self.bn2(self.conv2(h)))
-        h = self.pool(h)                    
-        
+        h = F.gelu(self.bn1(self.conv1(x)))
+        h = self.pool(h)
+
+        h = F.gelu(self.bn2(self.conv2(h)))
+        h = self.pool(h)
+
         # --- BiLSTM Block ---
-        # Permute for LSTM: (batch, channels, seq_len) -> (batch, seq_len, channels)
-        h = h.permute(0, 2, 1)              
-        lstm_out, _ = self.lstm(h)          
-        
-        # Global Mean Pooling along the time axis (seq_len)
-        h = torch.mean(lstm_out, dim=1)     
-        
+        if h.is_cuda:
+            self.lstm.flatten_parameters()
+        h = h.permute(0, 2, 1)              # (B, seq_len, channels)
+        lstm_out, _ = self.lstm(h)          # (B, seq_len, 2 * lstm_hidden)
+
+        # Dual Global Mean + Global Max Pooling along time axis
+        h_pool = torch.cat([lstm_out.mean(dim=1), lstm_out.amax(dim=1)], dim=1)
+
         # --- Classifier Block ---
-        h = F.relu(self.fc1(h))
-        h = self.dropout(h)
-        return self.head(h).squeeze(1)
+        h_pool = F.gelu(self.fc1(h_pool))
+        h_pool = self.dropout(h_pool)
+        return self.head(h_pool).squeeze(1)
 
 
 @dataclass
@@ -168,6 +171,7 @@ class Normaliser:
     def apply(self, inp: StreamInput) -> StreamInput:
         return StreamInput(((inp.curves - self.mean[:, None]) / self.std[:, None]).astype(np.float32), inp.prob)
 
+
 class UWBDataset(Dataset):
     def __init__(self, inputs, samples, y, sw, jitter_s, seed):
         self.inputs = inputs
@@ -183,30 +187,27 @@ class UWBDataset(Dataset):
     def __getitem__(self, idx):
         sample = self.samples[idx]
         jitter = self.rng.uniform(-self.jitter_s, self.jitter_s)
-        
-        # Cắt cửa sổ và tăng cường dữ liệu
         x = window(self.inputs[sample.stream], sample.start_s, sample.end_s, jitter)
         x = augment(x, self.rng)
-        
         return torch.from_numpy(x), self.y[idx], self.sw[idx]
 
 
-def train_cnn(inputs: list[StreamInput], samples: list[Sample], epochs: int = 30, batch: int = 64, lr: float = 1e-3,
+def train_cnn(inputs: list[StreamInput], samples: list[Sample], epochs: int = 25, batch: int = 64, lr: float = 1e-3,
               seed: int = 0, jitter_s: float = 0.5, verbose: bool = False, shares: dict[str, float] | None = None) -> CNN:
     """``shares``: total weight of each sample group (see ``group_weights``); without it, positives are
     up-weighted to balance the negatives."""
     torch.manual_seed(seed)
-    rng = np.random.default_rng(seed)
-    
-    # 1. Khởi tạo device và đẩy model lên GPU
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+    use_cuda = torch.cuda.is_available()
+    device = torch.device("cuda" if use_cuda else "cpu")
     model = CNN(inputs[0].n_channels).to(device)
-    
-    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-3)
+
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-3, fused=use_cuda)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(epochs, 1), eta_min=lr * 0.1)
     y = np.array([s.label for s in samples], dtype=np.float32)
-    
-    # ... (giữ nguyên phần khởi tạo loss_fn) ...
-    # 1. ĐOẠN KHỞI TẠO CỦA TÁC GIẢ (Giữ nguyên)
+
     if shares is None:
         sw = np.ones(len(samples), dtype=np.float32)
         pos_weight = torch.tensor((y == 0).sum() / max((y == 1).sum(), 1), dtype=torch.float32)
@@ -214,51 +215,46 @@ def train_cnn(inputs: list[StreamInput], samples: list[Sample], epochs: int = 30
     else:
         sw = group_weights(samples, shares).astype(np.float32)
         loss_fn = nn.BCEWithLogitsLoss(reduction="none")
-        
-    # 2. ĐẶT DÒNG NÀY Ở ĐÂY (Ngay bên dưới khối if-else)
+
     loss_fn = loss_fn.to(device)
     dataset = UWBDataset(inputs, samples, y, sw, jitter_s, seed)
     dataloader = DataLoader(
-        dataset, 
-        batch_size=batch, 
+        dataset,
+        batch_size=batch,
         shuffle=True,
-        num_workers=0,       # Trên Windows giữ = 0 để tránh tràn 16GB RAM do pickling
-        pin_memory=True      # BẬT TÍNH NĂNG NÀY: Khóa vùng RAM để bơm thẳng vào GPU tốc độ cao
+        num_workers=0,
+        pin_memory=use_cuda,
+        generator=torch.Generator().manual_seed(seed),
     )
 
-
-   # 2. VÒNG LẶP HUẤN LUYỆN TỐI ƯU
     for ep in range(epochs):
         model.train()
         total = 0.0
-        
         for xb, yb, weight_b in dataloader:
-            # non_blocking=True giúp GPU nhận dữ liệu ngầm mà không làm kẹt luồng CPU
-            xb = xb.to(device, non_blocking=True)
-            yb = yb.to(device, non_blocking=True)
-            weight_b = weight_b.to(device, non_blocking=True)
-            
-            opt.zero_grad(set_to_none=True) # Nhanh hơn zero_grad() thông thường
-            
+            xb = xb.to(device, non_blocking=use_cuda)
+            yb = yb.to(device, non_blocking=use_cuda)
+            weight_b = weight_b.to(device, non_blocking=use_cuda)
+
+            opt.zero_grad(set_to_none=True)
             loss = (loss_fn(model(xb), yb) * weight_b).mean()
             loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
             total += loss.item() * xb.size(0)
-            
+        scheduler.step()
         if verbose:
             print(f"    epoch {ep + 1}: loss {total / len(samples):.4f}", flush=True)
-            
+
     return model.eval().cpu()
 
 
 @torch.no_grad()
 def predict(model: CNN, inp: StreamInput, events: list[dict]) -> np.ndarray:
     if not events:
-        return np.empty(0) 
+        return np.empty(0)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model=model.to(device) # Đảm bảo model đang ở đúng device
-    
-    xb = torch.from_numpy(np.stack([window(inp, e["t_start"], e["t_end"]) for e in events]))
-    xb = xb.to(device)       # Đẩy input Tensor lên GPU
-    
-    return torch.sigmoid(model(xb)).cpu().numpy() # Ép kết quả về lại CPU trước khi chuyển thành NumPy
+    model = model.to(device)
+    xb = torch.from_numpy(np.stack([window(inp, e["t_start"], e["t_end"]) for e in events])).to(device)
+    out = torch.sigmoid(model(xb)).cpu().numpy()
+    model.cpu()
+    return out
