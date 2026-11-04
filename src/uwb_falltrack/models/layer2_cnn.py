@@ -22,7 +22,7 @@ import torch
 from torch import nn
 import torch.nn.functional as F
 from uwb_falltrack.io import RATE_HZ
-
+from torch.utils.data import Dataset, DataLoader
 WINDOW_S = 10.0
 DOWN = 2                                   # 50 Hz -> 25 Hz
 RATE = RATE_HZ // DOWN
@@ -168,6 +168,28 @@ class Normaliser:
     def apply(self, inp: StreamInput) -> StreamInput:
         return StreamInput(((inp.curves - self.mean[:, None]) / self.std[:, None]).astype(np.float32), inp.prob)
 
+class UWBDataset(Dataset):
+    def __init__(self, inputs, samples, y, sw, jitter_s, seed):
+        self.inputs = inputs
+        self.samples = samples
+        self.y = y
+        self.sw = sw
+        self.jitter_s = jitter_s
+        self.rng = np.random.default_rng(seed)
+
+    def __len__(self):
+        return len(self.samples)
+
+    def __getitem__(self, idx):
+        sample = self.samples[idx]
+        jitter = self.rng.uniform(-self.jitter_s, self.jitter_s)
+        
+        # Cắt cửa sổ và tăng cường dữ liệu
+        x = window(self.inputs[sample.stream], sample.start_s, sample.end_s, jitter)
+        x = augment(x, self.rng)
+        
+        return torch.from_numpy(x), self.y[idx], self.sw[idx]
+
 
 def train_cnn(inputs: list[StreamInput], samples: list[Sample], epochs: int = 30, batch: int = 64, lr: float = 1e-3,
               seed: int = 0, jitter_s: float = 0.5, verbose: bool = False, shares: dict[str, float] | None = None) -> CNN:
@@ -175,9 +197,16 @@ def train_cnn(inputs: list[StreamInput], samples: list[Sample], epochs: int = 30
     up-weighted to balance the negatives."""
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
-    model = CNN(inputs[0].n_channels)
+    
+    # 1. Khởi tạo device và đẩy model lên GPU
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = CNN(inputs[0].n_channels).to(device)
+    
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-3)
     y = np.array([s.label for s in samples], dtype=np.float32)
+    
+    # ... (giữ nguyên phần khởi tạo loss_fn) ...
+    # 1. ĐOẠN KHỞI TẠO CỦA TÁC GIẢ (Giữ nguyên)
     if shares is None:
         sw = np.ones(len(samples), dtype=np.float32)
         pos_weight = torch.tensor((y == 0).sum() / max((y == 1).sum(), 1), dtype=torch.float32)
@@ -185,28 +214,51 @@ def train_cnn(inputs: list[StreamInput], samples: list[Sample], epochs: int = 30
     else:
         sw = group_weights(samples, shares).astype(np.float32)
         loss_fn = nn.BCEWithLogitsLoss(reduction="none")
+        
+    # 2. ĐẶT DÒNG NÀY Ở ĐÂY (Ngay bên dưới khối if-else)
+    loss_fn = loss_fn.to(device)
+    dataset = UWBDataset(inputs, samples, y, sw, jitter_s, seed)
+    dataloader = DataLoader(
+        dataset, 
+        batch_size=batch, 
+        shuffle=True,
+        num_workers=0,       # Trên Windows giữ = 0 để tránh tràn 16GB RAM do pickling
+        pin_memory=True      # BẬT TÍNH NĂNG NÀY: Khóa vùng RAM để bơm thẳng vào GPU tốc độ cao
+    )
+
+
+   # 2. VÒNG LẶP HUẤN LUYỆN TỐI ƯU
     for ep in range(epochs):
         model.train()
-        order = rng.permutation(len(samples))
         total = 0.0
-        for k in range(0, len(order), batch):
-            idx = order[k:k + batch]
-            xb = np.stack([augment(window(inputs[samples[i].stream], samples[i].start_s, samples[i].end_s,
-                                          rng.uniform(-jitter_s, jitter_s)), rng) for i in idx])
-            xb, yb = torch.from_numpy(xb), torch.from_numpy(y[idx])
-            opt.zero_grad()
-            loss = (loss_fn(model(xb), yb) * torch.from_numpy(sw[idx])).mean()
+        
+        for xb, yb, weight_b in dataloader:
+            # non_blocking=True giúp GPU nhận dữ liệu ngầm mà không làm kẹt luồng CPU
+            xb = xb.to(device, non_blocking=True)
+            yb = yb.to(device, non_blocking=True)
+            weight_b = weight_b.to(device, non_blocking=True)
+            
+            opt.zero_grad(set_to_none=True) # Nhanh hơn zero_grad() thông thường
+            
+            loss = (loss_fn(model(xb), yb) * weight_b).mean()
             loss.backward()
             opt.step()
-            total += loss.item() * len(idx)
+            total += loss.item() * xb.size(0)
+            
         if verbose:
-            print(f"    epoch {ep + 1}: loss {total / len(order):.4f}", flush=True)
-    return model.eval()
+            print(f"    epoch {ep + 1}: loss {total / len(samples):.4f}", flush=True)
+            
+    return model.eval().cpu()
 
 
 @torch.no_grad()
 def predict(model: CNN, inp: StreamInput, events: list[dict]) -> np.ndarray:
     if not events:
-        return np.empty(0)
+        return np.empty(0) 
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model=model.to(device) # Đảm bảo model đang ở đúng device
+    
     xb = torch.from_numpy(np.stack([window(inp, e["t_start"], e["t_end"]) for e in events]))
-    return torch.sigmoid(model(xb)).numpy()
+    xb = xb.to(device)       # Đẩy input Tensor lên GPU
+    
+    return torch.sigmoid(model(xb)).cpu().numpy() # Ép kết quả về lại CPU trước khi chuyển thành NumPy
