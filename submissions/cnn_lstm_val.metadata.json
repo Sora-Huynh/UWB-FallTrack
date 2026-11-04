@@ -1,0 +1,14 @@
+{
+  "completed_stream_ids": [
+    "val_00",
+    "val_01",
+    "val_02",
+    "val_03",
+    "val_04"
+  ],
+  "fold_id": 6,
+  "threshold": 0.85,
+  "offline": true,
+  "t_alarm_note": "CSV defaults to interval start; not measured real-time latency",
+  "model_scope": "fold model fitted on 10 train streams, not final all-train model"
+}
