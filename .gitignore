@@ -231,3 +231,7 @@ NOTES.md
 
 # Exported models in saved_models/<name>/ (a few MB) are tracked
 !saved_models/**/*.pt
+
+# Local tools (HDFView app and its Java runtime), not part of the project
+app/
+runtime/
